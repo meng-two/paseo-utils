@@ -43,9 +43,10 @@ interface DomElement extends DomNode {
   scrollLeft: number;
   style: Record<string, string>;
   getAttribute(name: string): string | null;
-  getBoundingClientRect(): { width: number; height: number };
+  getBoundingClientRect(): { width: number; height: number; top: number };
   closest(selector: string): DomElement | null;
   querySelector(selector: string): DomElement | null;
+  querySelectorAll(selector: string): ArrayLike<DomElement>;
   appendChild(child: unknown): void;
   remove(): void;
 }
@@ -361,4 +362,78 @@ export function installAltWheelScroll(): () => void {
   };
   window.addEventListener("wheel", wheel, { capture: true, passive: false });
   return () => window.removeEventListener("wheel", wheel, true);
+}
+
+const USER_MESSAGE = '[data-testid="user-message"]';
+/** Gap left above a message after jumping to it. */
+const JUMP_MARGIN = 8;
+/** Pages to scroll looking for a message the list has not rendered yet. */
+const JUMP_MAX_PAGES = 30;
+
+/** The timeline that holds user messages, preferring the pane last pressed or focused. */
+function messageTimeline(): { element: DomElement; flip: boolean } | null {
+  const reference = new Set(ancestors(lastPressed ?? document.activeElement));
+  let best: { element: DomElement; flip: boolean } | null = null;
+  let bestDepth = -2;
+  for (const message of Array.from(document.querySelectorAll(USER_MESSAGE))) {
+    const rect = message.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) continue;
+    const timeline = scrollableAt(message, true);
+    if (!timeline) continue;
+    const depth = sharedDepth(timeline.element, reference);
+    if (depth > bestDepth) [best, bestDepth] = [timeline, depth];
+  }
+  return best;
+}
+
+/**
+ * Scrolls the timeline so the previous (`direction` -1) or next (+1) user message sits at its top.
+ * When the list has not rendered one yet, scrolls a page that way and looks again.
+ */
+function jumpToUserMessage(timeline: { element: DomElement; flip: boolean }, direction: -1 | 1, pages = 0): void {
+  const { element, flip } = timeline;
+  const anchor = element.getBoundingClientRect().top + JUMP_MARGIN;
+  let target: number | null = null;
+  for (const message of Array.from(element.querySelectorAll(USER_MESSAGE))) {
+    const rect = message.getBoundingClientRect();
+    if (rect.height === 0) continue;
+    const offset = rect.top - anchor;
+    const fits = direction < 0 ? offset < -1 : offset > 1;
+    if (fits && (target === null || (direction < 0 ? offset > target : offset < target))) target = offset;
+  }
+  if (target !== null) {
+    element.scrollTop += target * (flip ? -1 : 1);
+    return;
+  }
+  const before = element.scrollTop;
+  element.scrollTop += direction * element.clientHeight * (flip ? -1 : 1);
+  if (element.scrollTop === before || pages >= JUMP_MAX_PAGES) return;
+  window.setTimeout(() => jumpToUserMessage(timeline, direction, pages + 1), 30);
+}
+
+/**
+ * Alt+PageUp and Alt+PageDown jump to the previous and next user message in the agent timeline.
+ * Web only; a no-op elsewhere.
+ */
+export function installUserMessageJump(): () => void {
+  if (Platform.OS !== "web") return () => {};
+  const press: DomPointerListener = (event) => {
+    lastPressed = (event.target as DomNode | null) ?? null;
+  };
+  const listener: DomKeyListener = (event) => {
+    if (event.code !== "PageUp" && event.code !== "PageDown") return;
+    if (!event.altKey || event.ctrlKey || event.shiftKey || event.metaKey) return;
+    if (isInTerminal(event.target)) return;
+    const timeline = messageTimeline();
+    if (!timeline) return;
+    event.preventDefault();
+    event.stopPropagation();
+    jumpToUserMessage(timeline, event.code === "PageUp" ? -1 : 1);
+  };
+  document.addEventListener("pointerdown", press, true);
+  window.addEventListener("keydown", listener, true);
+  return () => {
+    document.removeEventListener("pointerdown", press, true);
+    window.removeEventListener("keydown", listener, true);
+  };
 }

@@ -21,6 +21,7 @@ paseo plugin add git:nasus1263/paseo-utils
 | Alt+L | 상대 경로 복사, 선택 시 줄 번호 포함(`docs/plan.md:12-18`) |
 | Ctrl+Alt+L | Alt+L과 같되 절대 경로 |
 | Alt+휠 | 5배 빠른 스크롤 (Shift 추가 시 가로) |
+| Alt+PgUp / Alt+PgDn | 에이전트 대화에서 이전 / 다음 사용자 요청으로 이동 |
 
 ## 주의
 

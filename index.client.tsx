@@ -1,6 +1,13 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
-import { installAltWheelScroll, installOpenTerminalShortcut, installPathShortcuts, selectionLines, showToast } from "./client/web";
+import {
+  installAltWheelScroll,
+  installOpenTerminalShortcut,
+  installPathShortcuts,
+  installUserMessageJump,
+  selectionLines,
+  showToast,
+} from "./client/web";
 import { withLines } from "./shared/locate";
 import { pathInfoRpc, revealRpc } from "./shared/paths";
 import { openTerminalRpc } from "./shared/terminal";
@@ -25,6 +32,7 @@ export default function contribute(client: PluginClientContext) {
 
   const removals = [
     installAltWheelScroll(),
+    installUserMessageJump(),
     installOpenTerminalShortcut(({ workspaceId, filePath }) => {
       client.rpc(openTerminalRpc, { workspaceId, path: filePath ?? undefined }).catch((error) => {
         console.error("[paseo-utils] Failed to open terminal", error);

@@ -19,3 +19,7 @@ Paseo has no API for the active tab, so the plugin reads the tab bar. With split
 ## Fast scrolling
 
 Hold Alt while turning the mouse wheel to scroll the area under the pointer five times as far as usual. It works on any scrollable area, including the workspace list, chat timelines, files, and terminals, in the desktop and browser apps. Add Shift to scroll sideways.
+
+## Jump between your messages
+
+Press Alt+PageUp or Alt+PageDown to scroll the agent timeline to your previous or next message. With split panes, it uses the pane you last clicked. Desktop and browser apps only.

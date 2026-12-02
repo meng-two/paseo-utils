@@ -21,6 +21,7 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
 | Alt+L | Copy the relative path, plus the selected lines (`docs/plan.md:12-18`) |
 | Ctrl+Alt+L | Same as Alt+L, with the absolute path |
 | Alt+Wheel | Scroll 5x faster (add Shift to scroll sideways) |
+| Alt+PgUp / Alt+PgDn | Jump to the previous / next user message in the agent timeline |
 
 ## Notes
 
