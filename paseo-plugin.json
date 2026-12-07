@@ -1,9 +1,9 @@
 {
   "id": "paseo-utils",
   "name": "Paseo Utils",
-  "description": "Keyboard shortcuts to open a terminal, reveal a file, copy file paths with line numbers, and scroll fast.",
+  "description": "Keyboard shortcuts to open a terminal, reveal a file, copy file paths with line numbers, scroll fast, and view CLAUDE.md files.",
   "media": [],
   "requirements": {
-    "paseo": ">=0.16.0-beta.2"
+    "paseo": ">=0.20.0"
   }
 }

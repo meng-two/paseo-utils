@@ -23,3 +23,7 @@ Hold Alt while turning the mouse wheel to scroll the area under the pointer five
 ## Jump between your messages
 
 Press Alt+PageUp or Alt+PageDown to scroll the agent timeline to your previous or next message. With split panes, it uses the pane you last clicked. Desktop and browser apps only.
+
+## View CLAUDE.md
+
+The Command Center item **CLAUDE.md 보기 (전역 / 프로젝트)** opens a workspace tab with Claude Code's memory files side by side: the global `CLAUDE.md` (in `CLAUDE_CONFIG_DIR`, or `~/.claude`) on the left, and the workspace's `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` on the right, one tab each. The daemon reads the files; the tab renders them as Markdown, read-only, with `@` import lines as written. Narrow windows stack the two columns.

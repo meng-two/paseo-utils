@@ -20,6 +20,11 @@ declare module "node:path" {
   export function resolve(...paths: string[]): string;
   export function relative(from: string, to: string): string;
   export function dirname(path: string): string;
+  export function join(...paths: string[]): string;
 }
 
-declare const process: { platform: string };
+declare module "node:os" {
+  export function homedir(): string;
+}
+
+declare const process: { platform: string; env: Record<string, string | undefined> };

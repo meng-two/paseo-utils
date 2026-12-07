@@ -10,7 +10,7 @@ Small keyboard conveniences for [Paseo](https://paseo.sh): open a terminal, reve
 paseo plugin add git:nasus1263/paseo-utils
 ```
 
-Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins**). Requires Paseo `>=0.16.0-beta.2`.
+Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins**). Requires Paseo `>=0.20.0`.
 
 ## Keys
 
@@ -22,6 +22,10 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
 | Ctrl+Alt+L | Same as Alt+L, with the absolute path |
 | Alt+Wheel | Scroll 5x faster (add Shift to scroll sideways) |
 | Alt+PgUp / Alt+PgDn | Jump to the previous / next user message in the agent timeline |
+
+## View CLAUDE.md
+
+Command Center (Ctrl+K) → **CLAUDE.md 보기 (전역 / 프로젝트)**. A workspace tab shows the global `~/.claude/CLAUDE.md` on the left and the project's `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` (one tab each) on the right. Read-only; `@` import lines are shown as written. The refresh icon reads them again.
 
 ## Notes
 

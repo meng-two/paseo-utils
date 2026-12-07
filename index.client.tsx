@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
+import { CLAUDE_MD_PANEL_ID, ClaudeMdPanel } from "./client/claude-md-panel";
 import {
   installAltWheelScroll,
   installOpenTerminalShortcut,
@@ -31,6 +32,22 @@ export default function contribute(client: PluginClientContext) {
   }
 
   const removals = [
+    client.addWorkspacePanel({
+      id: CLAUDE_MD_PANEL_ID,
+      title: "CLAUDE.md",
+      icon: "FileText",
+      Component: ClaudeMdPanel,
+    }),
+    client.addCommandCenterItem({
+      id: "open-claude-md",
+      title: "CLAUDE.md 보기 (전역 / 프로젝트)",
+      icon: "FileText",
+      keywords: ["claude", "claude.md", "memory", "메모리", "지침"],
+      context: "workspace",
+      onSelect({ workspaceLayout }) {
+        workspaceLayout.open({ panelId: CLAUDE_MD_PANEL_ID });
+      },
+    }),
     installAltWheelScroll(),
     installUserMessageJump(),
     installOpenTerminalShortcut(({ workspaceId, filePath }) => {

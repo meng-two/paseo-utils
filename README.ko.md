@@ -10,7 +10,7 @@
 paseo plugin add git:nasus1263/paseo-utils
 ```
 
-데몬에서 플러그인이 켜져 있어야 한다(**Settings → Plugins → Enable plugins**). Paseo `>=0.16.0-beta.2`.
+데몬에서 플러그인이 켜져 있어야 한다(**Settings → Plugins → Enable plugins**). Paseo `>=0.20.0`.
 
 ## 단축키
 
@@ -22,6 +22,10 @@ paseo plugin add git:nasus1263/paseo-utils
 | Ctrl+Alt+L | Alt+L과 같되 절대 경로 |
 | Alt+휠 | 5배 빠른 스크롤 (Shift 추가 시 가로) |
 | Alt+PgUp / Alt+PgDn | 에이전트 대화에서 이전 / 다음 사용자 요청으로 이동 |
+
+## CLAUDE.md 보기
+
+Command Center(Ctrl+K) → **CLAUDE.md 보기 (전역 / 프로젝트)**. 워크스페이스 탭에 왼쪽은 전역 `~/.claude/CLAUDE.md`, 오른쪽은 프로젝트의 `CLAUDE.md` / `.claude/CLAUDE.md` / `CLAUDE.local.md`(탭으로 전환)를 렌더링해 보여 준다. 읽기 전용이고 `@` import 줄은 그대로 표시한다. 새로고침 아이콘으로 다시 읽는다.
 
 ## 주의
 
