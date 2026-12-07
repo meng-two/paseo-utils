@@ -7,23 +7,32 @@ import { claudeMdRpc, type MemoryFile } from "../shared/claude-md";
 
 export const CLAUDE_MD_PANEL_ID = "claude-md";
 
-type Theme = PluginWorkspacePanelProps["theme"];
+export type Theme = PluginWorkspacePanelProps["theme"];
+
+/**
+ * The workspace's memory files, read by the daemon, and the project file shown: the one the
+ * reader picked, else the first that exists.
+ */
+export function useClaudeMd(workspaceId: string) {
+  const read = useRpc(claudeMdRpc);
+  const files = useQuery({
+    queryKey: ["paseo-utils", "claude-md", workspaceId],
+    queryFn: () => read({ workspaceId }),
+    enabled: workspaceId !== "",
+  });
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => setPicked(null), [workspaceId]);
+  const project = files.data?.project ?? [];
+  const shown = project.find((file) => file.label === picked) ?? project.find((file) => file.text !== null) ?? project[0];
+  return { files, project, shown, setPicked };
+}
 
 /**
  * Claude Code's memory files side by side: the global `CLAUDE.md` on the left, the workspace's
  * project files on the right, one tab each. Read-only; `@` imports are shown as written.
  */
 export function ClaudeMdPanel({ theme, layout, workspaceId }: PluginWorkspacePanelProps) {
-  const read = useRpc(claudeMdRpc);
-  const files = useQuery({
-    queryKey: ["paseo-utils", "claude-md", workspaceId],
-    queryFn: () => read({ workspaceId }),
-  });
-  const [picked, setPicked] = useState<string | null>(null);
-  const project = files.data?.project ?? [];
-  // Until the reader picks one, the first project file that exists is shown.
-  const shown = project.find((file) => file.label === picked) ?? project.find((file) => file.text !== null) ?? project[0];
-  useEffect(() => setPicked(null), [workspaceId]);
+  const { files, project, shown, setPicked } = useClaudeMd(workspaceId);
 
   const styles = useMemo(
     () => ({
@@ -80,7 +89,7 @@ export function ClaudeMdPanel({ theme, layout, workspaceId }: PluginWorkspacePan
 }
 
 /** One file: a header with its name (and tabs to switch files), its path, and its rendered text. */
-function Column({
+export function Column({
   title,
   file,
   theme,

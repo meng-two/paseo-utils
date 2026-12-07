@@ -1,5 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
+import { ClaudeMdDialogHost, openClaudeMdDialog } from "./client/claude-md-dialog";
 import { CLAUDE_MD_PANEL_ID, ClaudeMdPanel } from "./client/claude-md-panel";
 import {
   installAltWheelScroll,
@@ -38,14 +39,17 @@ export default function contribute(client: PluginClientContext) {
       icon: "FileText",
       Component: ClaudeMdPanel,
     }),
+    // Draws no row: it holds the CLAUDE.md dialog so it can open over any screen.
+    client.addSidebarHeaderItem({ id: "claude-md-dialog", title: "CLAUDE.md 보기", Component: ClaudeMdDialogHost }),
     client.addCommandCenterItem({
       id: "open-claude-md",
       title: "CLAUDE.md 보기 (전역 / 프로젝트)",
       icon: "FileText",
       keywords: ["claude", "claude.md", "memory", "메모리", "지침"],
       context: "workspace",
-      onSelect({ workspaceLayout }) {
-        workspaceLayout.open({ panelId: CLAUDE_MD_PANEL_ID });
+      onSelect({ workspace, workspaceLayout }) {
+        // A tab when the dialog's host is not mounted, such as with the sidebar hidden.
+        if (!openClaudeMdDialog(workspace.id)) workspaceLayout.open({ panelId: CLAUDE_MD_PANEL_ID });
       },
     }),
     installAltWheelScroll(),

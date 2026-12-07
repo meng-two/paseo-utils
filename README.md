@@ -25,7 +25,7 @@ Plugins must be enabled on the daemon (**Settings → Plugins → Enable plugins
 
 ## View CLAUDE.md
 
-Command Center (Ctrl+K) → **CLAUDE.md 보기 (전역 / 프로젝트)**. A workspace tab shows the global `~/.claude/CLAUDE.md` on the left and the project's `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` (one tab each) on the right. Read-only; `@` import lines are shown as written. The refresh icon reads them again.
+Command Center (Ctrl+K) → **CLAUDE.md 보기 (전역 / 프로젝트)**. A dialog over the window shows two separate cards: the global `~/.claude/CLAUDE.md` on the left and the project's `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` (one tab each) on the right. Click outside, ✕ or Esc closes it. With the sidebar hidden it opens as a workspace tab instead. Read-only; `@` import lines are shown as written. The refresh icon reads them again.
 
 ## Notes
 

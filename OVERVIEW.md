@@ -26,4 +26,4 @@ Press Alt+PageUp or Alt+PageDown to scroll the agent timeline to your previous o
 
 ## View CLAUDE.md
 
-The Command Center item **CLAUDE.md 보기 (전역 / 프로젝트)** opens a workspace tab with Claude Code's memory files side by side: the global `CLAUDE.md` (in `CLAUDE_CONFIG_DIR`, or `~/.claude`) on the left, and the workspace's `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` on the right, one tab each. The daemon reads the files; the tab renders them as Markdown, read-only, with `@` import lines as written. Narrow windows stack the two columns.
+The Command Center item **CLAUDE.md 보기 (전역 / 프로젝트)** opens a dialog over the window with Claude Code's memory files in two separate cards side by side (a workspace tab when the sidebar, which holds the dialog, is not mounted): the global `CLAUDE.md` (in `CLAUDE_CONFIG_DIR`, or `~/.claude`) on the left, and the workspace's `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` on the right, one tab each. The daemon reads the files; the tab renders them as Markdown, read-only, with `@` import lines as written. Narrow windows stack the two columns.
