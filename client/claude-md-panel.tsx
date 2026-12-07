@@ -1,9 +1,10 @@
 import { type PluginWorkspacePanelProps, useRpc } from "@getpaseo/plugin/client";
 import { Icon, Markdown, ScrollView } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { claudeMdRpc, type MemoryFile } from "../shared/claude-md";
+import { interceptFileClicks } from "./web";
 
 export const CLAUDE_MD_PANEL_ID = "claude-md";
 
@@ -95,12 +96,18 @@ export function Column({
   theme,
   tabs,
   onPick,
+  onOpenFile,
 }: {
   title: string;
   file: MemoryFile | undefined;
   theme: Theme;
   tabs?: MemoryFile[];
   onPick?: (label: string) => void;
+  /**
+   * Opens what a clicked link or file name in the text names, `written` as in `file`; returns
+   * whether it took the click. Without it, Paseo's own link handling stays.
+   */
+  onOpenFile?: (written: string, file: MemoryFile) => boolean;
 }) {
   const styles = useMemo(
     () => ({
@@ -132,12 +139,15 @@ export function Column({
               key={tab.label}
               accessibilityRole="button"
               accessibilityState={{ selected }}
+              // A missing file has nothing to show.
+              disabled={tab.text === null}
               onPress={() => onPick?.(tab.label)}
               style={[
                 styles.tab,
                 {
                   borderColor: selected ? theme.colors.accent : theme.colors.border,
                   backgroundColor: selected ? theme.colors.accent : "transparent",
+                  opacity: tab.text === null && !selected ? 0.5 : 1,
                 },
               ]}
             >
@@ -166,11 +176,34 @@ export function Column({
             <Text style={styles.muted}>파일 없음</Text>
           ) : (
             <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={styles.body}>
-              <Markdown>{file.text}</Markdown>
+              <FileLinks file={file} onOpenFile={onOpenFile} />
             </ScrollView>
           )}
         </>
       ) : null}
+    </View>
+  );
+}
+
+/** `file`'s rendered text, whose link and file name clicks go to `onOpenFile` when given. */
+function FileLinks({
+  file,
+  onOpenFile,
+}: {
+  file: MemoryFile;
+  onOpenFile?: (written: string, file: MemoryFile) => boolean;
+}) {
+  const host = useRef<View>(null);
+  const open = useRef(onOpenFile);
+  open.current = onOpenFile;
+  const enabled = Boolean(onOpenFile);
+  useEffect(
+    () => (enabled ? interceptFileClicks(host.current, (written) => open.current?.(written, file) ?? false) : undefined),
+    [enabled, file],
+  );
+  return (
+    <View ref={host}>
+      <Markdown>{file.text ?? ""}</Markdown>
     </View>
   );
 }

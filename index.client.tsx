@@ -1,6 +1,6 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
-import { ClaudeMdDialogHost, openClaudeMdDialog } from "./client/claude-md-dialog";
+import { ClaudeMdDialogHost, openClaudeMdDialog, setClaudeMdFileOpener } from "./client/claude-md-dialog";
 import { CLAUDE_MD_PANEL_ID, ClaudeMdPanel } from "./client/claude-md-panel";
 import {
   installAltWheelScroll,
@@ -32,6 +32,13 @@ export default function contribute(client: PluginClientContext) {
     showToast(`복사됨: ${text}`);
   }
 
+  setClaudeMdFileOpener((workspaceId, path) => {
+    try {
+      client.workspaceLayout(workspaceId).open({ panelId: "paseo/file", params: { path } });
+    } catch (error) {
+      failed(error);
+    }
+  });
   const removals = [
     client.addWorkspacePanel({
       id: CLAUDE_MD_PANEL_ID,
@@ -70,6 +77,7 @@ export default function contribute(client: PluginClientContext) {
     ),
   ];
   return () => {
+    setClaudeMdFileOpener(null);
     for (const remove of removals) remove();
   };
 }

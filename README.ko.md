@@ -25,7 +25,7 @@ paseo plugin add git:nasus1263/paseo-utils
 
 ## CLAUDE.md 보기
 
-Command Center(Ctrl+K) → **CLAUDE.md 보기 (전역 / 프로젝트)**. 창 위에 다이얼로그가 떠서, 분리된 두 카드에 왼쪽은 전역 `~/.claude/CLAUDE.md`, 오른쪽은 프로젝트의 `CLAUDE.md` / `.claude/CLAUDE.md` / `CLAUDE.local.md`(탭으로 전환)를 렌더링해 보여 준다. 바깥 클릭, ✕, Esc로 닫는다. 사이드바가 꺼져 있으면 대신 워크스페이스 탭으로 연다. 읽기 전용이고 `@` import 줄은 그대로 표시한다. 새로고침 아이콘으로 다시 읽는다.
+Command Center(Ctrl+K) → **CLAUDE.md 보기 (전역 / 프로젝트)**. 창 위에 다이얼로그가 떠서, 분리된 두 카드에 왼쪽은 전역 `~/.claude/CLAUDE.md`, 오른쪽은 프로젝트의 `CLAUDE.md` / `.claude/CLAUDE.md` / `CLAUDE.local.md`(탭으로 전환)를 렌더링해 보여 준다. 없는 파일의 탭은 비활성화된다. 안의 링크나 파일명(`coding.md` 등)을 누르면 그 파일을 찾아(적힌 그대로, 그 md 파일의 폴더, 워크스페이스, 파일 이름 검색 순) 탭으로 열고 다이얼로그를 닫는다. 바깥 클릭, ✕, Esc로 닫는다. 사이드바가 꺼져 있으면 대신 워크스페이스 탭으로 연다. 읽기 전용이고 `@` import 줄은 그대로 표시한다. 새로고침 아이콘으로 다시 읽는다.
 
 ## 주의
 

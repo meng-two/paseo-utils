@@ -437,3 +437,39 @@ export function installUserMessageJump(): () => void {
     window.removeEventListener("keydown", listener, true);
   };
 }
+
+interface DomClickEvent {
+  target: unknown;
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
+/**
+ * File references a file-like inline code span or a Markdown link names inside `node`, from what
+ * the reader clicks. `handle` gets the written path and returns whether it took the click; a taken
+ * click does not reach Paseo's own link handling. Web only; a no-op elsewhere.
+ */
+export function interceptFileClicks(node: unknown, handle: (written: string) => boolean): () => void {
+  if (Platform.OS !== "web" || !node) return () => {};
+  const host = node as DomElement & {
+    contains(other: unknown): boolean;
+    addEventListener(type: "click", listener: (event: DomClickEvent) => void, capture: boolean): void;
+    removeEventListener(type: "click", listener: (event: DomClickEvent) => void, capture: boolean): void;
+  };
+  const onClick = (event: DomClickEvent) => {
+    const element = (event.target as DomElement | null)?.closest?.("a, code");
+    if (!element || !host.contains(element)) return;
+    const written = element.closest("a")?.getAttribute("href") ?? element.textContent ?? "";
+    if (!looksLikeFile(written) || !handle(written.trim())) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  host.addEventListener("click", onClick, true);
+  return () => host.removeEventListener("click", onClick, true);
+}
+
+/** A local path with a file extension, not a web or mail link. */
+function looksLikeFile(written: string): boolean {
+  const text = written.trim();
+  return text !== "" && !/^[a-z][a-z0-9+.-]*:\/\//i.test(text) && !/^(mailto|https?):/i.test(text) && /\.[A-Za-z0-9]{1,8}(?:[#:].*)?$/.test(text);
+}

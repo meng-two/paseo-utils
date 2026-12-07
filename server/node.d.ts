@@ -13,6 +13,11 @@ declare module "node:child_process" {
 
 declare module "node:fs/promises" {
   export function readFile(path: string, encoding: "utf8"): Promise<string>;
+  export function stat(path: string): Promise<{ isFile(): boolean }>;
+  export function readdir(
+    path: string,
+    options: { withFileTypes: true },
+  ): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>;
 }
 
 declare module "node:path" {
@@ -21,6 +26,7 @@ declare module "node:path" {
   export function relative(from: string, to: string): string;
   export function dirname(path: string): string;
   export function join(...paths: string[]): string;
+  export function isAbsolute(path: string): boolean;
 }
 
 declare module "node:os" {
