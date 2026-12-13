@@ -2,6 +2,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
 import { ClaudeMdDialogHost, openClaudeMdDialog, setClaudeMdFileOpener } from "./client/claude-md-dialog";
 import { CLAUDE_MD_PANEL_ID, ClaudeMdPanel } from "./client/claude-md-panel";
+import { OpenPathDialogHost, openPathDialog, setOpenPathFileOpener } from "./client/open-path-dialog";
 import {
   installAltWheelScroll,
   installOpenTerminalShortcut,
@@ -32,13 +33,15 @@ export default function contribute(client: PluginClientContext) {
     showToast(`복사됨: ${text}`);
   }
 
-  setClaudeMdFileOpener((workspaceId, path) => {
+  const openFile = (workspaceId: string, path: string) => {
     try {
       client.workspaceLayout(workspaceId).open({ panelId: "paseo/file", params: { path } });
     } catch (error) {
       failed(error);
     }
-  });
+  };
+  setClaudeMdFileOpener(openFile);
+  setOpenPathFileOpener(openFile);
   const removals = [
     client.addWorkspacePanel({
       id: CLAUDE_MD_PANEL_ID,
@@ -59,6 +62,18 @@ export default function contribute(client: PluginClientContext) {
         if (!openClaudeMdDialog(workspace.id)) workspaceLayout.open({ panelId: CLAUDE_MD_PANEL_ID });
       },
     }),
+    client.addSidebarHeaderItem({ id: "open-path-dialog", title: "경로로 파일 열기", Component: OpenPathDialogHost }),
+    client.addAction({
+      id: "open-path",
+      title: "경로로 파일 열기",
+      icon: "FileInput",
+      context: "workspace",
+      run({ workspace }) {
+        if (!openPathDialog(workspace.id)) showToast("사이드바가 숨겨져 있어 열 수 없습니다.", true);
+      },
+    }),
+    client.addKeybinding({ action: "open-path", combo: "Mod+Shift+O" }),
+    client.addCommandCenterItem({ id: "open-path", action: "open-path", keywords: ["path", "경로", "open"] }),
     installAltWheelScroll(),
     installUserMessageJump(),
     installOpenTerminalShortcut(({ workspaceId, filePath }) => {
@@ -78,6 +93,7 @@ export default function contribute(client: PluginClientContext) {
   ];
   return () => {
     setClaudeMdFileOpener(null);
+    setOpenPathFileOpener(null);
     for (const remove of removals) remove();
   };
 }
