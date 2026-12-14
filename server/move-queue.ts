@@ -64,12 +64,20 @@ async function isBusy(paseo: PaseoApi, agentId: string): Promise<boolean> {
   return agent.status !== null && BUSY.has(agent.status);
 }
 
-/** Moves now when every agent is idle; otherwise queues the move until they are. */
+/** Whether any agent on this host is working; the daemon keeps each record's status current. */
+async function hostBusy(): Promise<boolean> {
+  return (await readAgents()).some(({ record }) => !record.archivedAt && BUSY.has(record.lastStatus));
+}
+
+/**
+ * Moves now when no agent on the host is working, since the move restarts the daemon and would
+ * cut their turns; otherwise queues the move until the host is idle.
+ */
 export async function requestMove(
   paseo: PaseoApi,
   input: { agentIds: string[]; sourceWorkspaceId: string; targetWorkspaceId: string },
 ): Promise<{ queued: boolean }> {
-  const busy = (await Promise.all(input.agentIds.map((id) => isBusy(paseo, id)))).some(Boolean);
+  const busy = (await hostBusy()) || (await Promise.all(input.agentIds.map((id) => isBusy(paseo, id)))).some(Boolean);
   if (!busy) {
     await moveAgents(input.agentIds.map((agentId) => ({ agentId, targetWorkspaceId: input.targetWorkspaceId })));
     return { queued: false };
@@ -92,7 +100,7 @@ export async function requestMove(
   };
   await locked(async () => {
     await saveQueue([...(await loadQueue()), entry]);
-    await appendLog("info", `예약: ${entry.agentTitles.join(", ")} → ${entry.targetName} (작업이 끝나면 이동)`);
+    await appendLog("info", `예약: ${entry.agentTitles.join(", ")} → ${entry.targetName} (작업 중인 에이전트가 모두 끝나면 이동)`);
   });
   return { queued: true };
 }
@@ -109,6 +117,7 @@ export async function tick(notify: Notify): Promise<void> {
     const workspaces = await readWorkspaces();
     const agents = await readAgents();
     const keep: MoveQueueEntry[] = [];
+    const busy = agents.some(({ record }) => !record.archivedAt && BUSY.has(record.lastStatus));
     for (const entry of queue) {
       const problem = (message: string) => {
         notify("에이전트 이동 예약 취소", message);
@@ -131,10 +140,8 @@ export async function tick(notify: Notify): Promise<void> {
         titles.push(title);
       });
       if (ids.length === 0) continue;
-      const next = { ...entry, agentIds: ids, agentTitles: titles };
-      // The daemon keeps each agent's record status current.
-      const busy = ids.some((id) => BUSY.has(agents.find((a) => a.record.id === id)?.record.lastStatus ?? ""));
-      (busy ? keep : ready).push(next);
+      // Waits for every agent on the host, not only these: the move restarts the daemon.
+      (busy ? keep : ready).push({ ...entry, agentIds: ids, agentTitles: titles });
     }
     await saveQueue(keep);
     for (const entry of ready) await appendLog("info", `예약 실행: ${entry.agentTitles.join(", ")} → ${entry.targetName}`);

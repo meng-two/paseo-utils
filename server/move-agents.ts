@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -146,6 +147,8 @@ try {
       copyFileSync(m.file, path.join(plan.backupDir, path.basename(m.file)));
       const record = JSON.parse(readFileSync(m.file, "utf8"));
       record.workspaceId = m.workspaceId;
+      // A moved agent is meant to show in its new workspace.
+      record.archivedAt = null;
       let target = m.file;
       if (m.cwd && m.cwd !== record.cwd) {
         record.cwd = m.cwd;
@@ -174,8 +177,14 @@ if (!up) errors.push("데몬이 다시 켜지지 않았습니다. 'paseo daemon 
 finish({ moved, errors });
 `;
 
+/**
+ * The CLI script. `where paseo` from the daemon finds Paseo.exe (the app) first, which is not the
+ * CLI, so take the script bundled beside the app, else the `.cmd` on PATH.
+ */
 function resolveCli(): string {
-  return execFileSync("where.exe", ["paseo"], { encoding: "utf8" }).split(/\r?\n/)[0].trim();
+  const bundled = path.join(path.dirname(process.execPath), "resources", "bin", "paseo.cmd");
+  if (existsSync(bundled)) return bundled;
+  return execFileSync("where.exe", ["paseo.cmd"], { encoding: "utf8" }).split(/\r?\n/)[0].trim();
 }
 
 /** The SDK has no rename, so this goes through `paseo agent update`, which the daemon applies live. */
@@ -232,7 +241,8 @@ export async function moveAgents(targets: { agentId: string; targetWorkspaceId: 
   await writeFile(helperFile, HELPER);
   await writeFile(
     launcher,
-    `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${helperFile}" "${planFile}" >> "${logFile}" 2>&1\r\n`,
+    // The helper writes log.txt itself; its own output goes elsewhere, as one file cannot take both.
+    `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${helperFile}" "${planFile}" > "${path.join(runDir, "helper-out.txt")}" 2>&1\r\n`,
   );
   // Created through WMI so the helper is outside the daemon's process tree and job, and outlives it.
   const command = `cmd.exe /d /c ""${launcher}""`.replace(/'/g, "''");

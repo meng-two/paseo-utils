@@ -422,7 +422,6 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
   const [newTitle, setNewTitle] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [titles, setTitles] = useState<Record<string, string>>({});
-  const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const workspaces = useSidebarOrdered(sources.data?.workspaces ?? []);
@@ -438,7 +437,6 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
   const targetWs = workspaces.find((w) => w.id === target);
   const chosenAgents = sourceAgents.filter((a) => picked.has(a.id));
   const chosenFiles = items.filter((i): i is Extract<Item, { kind: "file" }> => i.kind === "file" && picked.has(i.key));
-  const running = chosenAgents.filter((a) => a.status === "running");
   const cwdChanges = targetWs ? chosenAgents.filter((a) => a.cwd.toLowerCase() !== targetWs.cwd.toLowerCase()) : [];
   const ready = !busy && target !== null && picked.size > 0 && (target !== NEW || newTitle.trim() !== "");
 
@@ -446,17 +444,15 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
     setSource(id);
     setPicked(new Set());
     if (target === id) setTarget(null);
-    setArmed(false);
   };
   const toggle = (key: string) => {
     const next = new Set(picked);
     if (next.has(key)) next.delete(key);
     else next.add(key);
     setPicked(next);
-    setArmed(false);
   };
   const allPicked = items.length > 0 && items.every((i) => picked.has(i.key));
-  const toggleAll = () => (setPicked(allPicked ? new Set() : new Set(items.map((i) => i.key))), setArmed(false));
+  const toggleAll = () => (setPicked(allPicked ? new Set() : new Set(items.map((i) => i.key))));
 
   const renameAgent = async (agentId: string, name: string) => {
     try {
@@ -470,8 +466,6 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
 
   const submit = async () => {
     if (!ready || target === null) return;
-    // Agents restart the daemon: ask twice.
-    if (chosenAgents.length > 0 && !armed) return setArmed(true);
     setBusy(true);
     try {
       const { workspaceId: targetId } = await prepareTarget(
@@ -494,10 +488,7 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
         if (queued) {
           showToast("작업 중인 에이전트가 있어 이동을 예약했습니다. 끝나면 자동으로 옮깁니다.");
         } else {
-          // The agents' tabs would point at agents that left the workspace.
-          for (const item of items) {
-            if (item.kind === "agent" && item.tabId && picked.has(item.key)) from.close(item.tabId);
-          }
+          // Agent tabs stay open: closing one archives the agent.
           showToast("데몬을 재시작해 에이전트를 옮깁니다. 다시 연결되면 결과 알림이 뜹니다.");
         }
       } else {
@@ -507,8 +498,7 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
     } catch (error) {
       showToast(`이동 실패: ${error instanceof Error ? error.message : String(error)}`, true);
       setBusy(false);
-      setArmed(false);
-    }
+      }
   };
 
   // Older app typings have no fontSize scale.
@@ -645,7 +635,7 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
               theme={theme}
               value={target}
               options={targetOptions}
-              onChange={(v) => (setTarget(v), setArmed(false))}
+              onChange={setTarget}
               placeholder="받을 워크스페이스 선택"
             />
             {target === NEW ? (
@@ -679,20 +669,15 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
                 padding: 10,
                 borderRadius: 8,
                 borderWidth: 1,
-                borderColor: c.statusDanger,
+                borderColor: c.border,
               }}
             >
               <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
-                <Icon name="TriangleAlert" size={14} color={c.statusDanger} />
-                <Text style={{ color: c.statusDanger, fontSize: small, flex: 1 }}>
-                  에이전트를 옮기려면 데몬을 껐다 켭니다. 이 호스트의 모든 에이전트의 진행 중인 턴이 끊깁니다(터미널은 유지).
+                <Icon name="Info" size={14} color={c.foregroundMuted} />
+                <Text style={{ color: c.foregroundMuted, fontSize: small, flex: 1 }}>
+                  에이전트 이동은 데몬을 재시작합니다. 작업 중인 에이전트가 하나라도 있으면 예약해 두었다가 모두 끝났을 때 옮깁니다.
                 </Text>
               </View>
-              {running.length > 0 ? (
-                <Text style={{ color: c.statusWarning, fontSize: small }}>
-                  작업 중: {running.map((a) => a.title).join(", ")} — 바로 옮기지 않고 예약합니다. 작업이 모두 끝나면 자동으로 이동합니다.
-                </Text>
-              ) : null}
               {cwdChanges.length > 0 ? (
                 <Text style={{ color: c.statusWarning, fontSize: small }}>
                   작업 폴더가 바뀝니다({cwdChanges.map((a) => a.title).join(", ")} → {targetWs?.cwd}). Claude 세션 파일은 옛 폴더
@@ -724,19 +709,13 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
                 paddingHorizontal: 14,
                 paddingVertical: 7,
                 borderRadius: 6,
-                backgroundColor: armed ? c.statusDanger : c.accent,
+                backgroundColor: c.accent,
                 opacity: ready ? 1 : 0.4,
               }}
             >
-              <Icon name={armed ? "RotateCw" : "ArrowRight"} size={14} color={c.accentForeground} />
+              <Icon name="ArrowRight" size={14} color={c.accentForeground} />
               <Text style={{ color: c.accentForeground, fontSize: body, fontWeight: "600" }}>
-                {busy
-                  ? "옮기는 중…"
-                  : armed
-                    ? running.length > 0
-                      ? "끝나면 재시작하고 이동 (예약)"
-                      : "데몬 재시작하고 이동"
-                    : "이동"}
+                {busy ? "옮기는 중…" : "이동"}
               </Text>
             </Pressable>
           </View>
