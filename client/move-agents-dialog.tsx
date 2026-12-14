@@ -1,10 +1,10 @@
-import { type PluginSidebarItemProps, type PluginWorkspaceLayout, useRpc } from "@getpaseo/plugin/client";
+import { type PluginSidebarItemProps, type PluginWorkspaceLayout, useRpc, useWorkspaces } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { type MoveAgent, moveAgentsRpc, moveSourcesRpc, moveTargetRpc, renameAgentRpc } from "../shared/move-agents";
-import { showToast } from "./web";
+import { showToast, sidebarOrder } from "./web";
 
 /** Opens the dialog for a workspace; set while a dialog host is mounted. */
 let opener: ((workspaceId: string) => void) | null = null;
@@ -75,7 +75,34 @@ function sourceItems(workspaceId: string, agents: MoveAgent[]): Item[] {
   return items;
 }
 
-const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
+const time = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
+
+/** `list` in the order the app's sidebar shows it: manual order, or newest by creation or last prompt. */
+function useSidebarOrdered<W extends { id: string }>(list: W[]): W[] {
+  const ids = useMemo(() => new Set(list.map((w) => w.id)), [list]);
+  const order = useMemo(() => sidebarOrder(), []);
+  const refs = useWorkspaces({
+    where: (w) => ids.has(w.id),
+    orderBy: (a, b) => {
+      if (order?.sort === "manual") {
+        const manual = order.manual.find((l) => l.includes(a.id) || l.includes(b.id)) ?? [];
+        const ia = manual.indexOf(a.id);
+        const ib = manual.indexOf(b.id);
+        if (ia !== ib) return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
+      }
+      const key = (w: typeof a) => (order?.sort === "lastPrompt" ? time(w.lastPromptAt) || time(w.createdAt) : time(w.createdAt));
+      return key(b) - key(a) || a.id.localeCompare(b.id);
+    },
+  });
+  return useMemo(() => {
+    const byId = new Map(list.map((w) => [w.id, w]));
+    const sorted = refs.map((r) => byId.get(r.id)).filter((w): w is W => !!w);
+    // Workspaces this client does not know keep the daemon's order, last.
+    return [...sorted, ...list.filter((w) => !sorted.includes(w))];
+  }, [list, refs]);
+}
+
+const baseName =(p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
 /** Mounted through a sidebar item that draws no row: it only holds the move dialog. */
 export function MoveAgentsDialogHost({ theme }: PluginSidebarItemProps) {
@@ -169,7 +196,7 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
   const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const workspaces = sources.data?.workspaces ?? [];
+  const workspaces = useSidebarOrdered(sources.data?.workspaces ?? []);
   const sourceAgents = useMemo(
     () =>
       (sources.data?.agents ?? [])
@@ -313,7 +340,7 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Icon name="ArrowRightLeft" size={18} color={c.foreground} />
-            <Text style={{ color: c.foreground, fontSize: fs?.lg ?? 16, fontWeight: "600", flex: 1 }}>워크스페이스 이동</Text>
+            <Text style={{ color: c.foreground, fontSize: fs?.lg ?? 16, fontWeight: "600", flex: 1 }}>워크스페이스 관리</Text>
             <Pressable accessibilityLabel="닫기" onPress={close} hitSlop={8}>
               <Icon name="X" size={16} color={c.foregroundMuted} />
             </Pressable>

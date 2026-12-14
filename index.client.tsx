@@ -76,12 +76,12 @@ export default function contribute(client: PluginClientContext) {
     }),
     client.addKeybinding({ action: "open-path", combo: "Mod+Shift+O" }),
     client.addCommandCenterItem({ id: "open-path", action: "open-path", keywords: ["path", "경로", "open"] }),
-    client.addSidebarHeaderItem({ id: "move-agents-dialog", title: "워크스페이스 이동", Component: MoveAgentsDialogHost }),
+    client.addSidebarHeaderItem({ id: "move-agents-dialog", title: "워크스페이스 관리", Component: MoveAgentsDialogHost }),
     client.addCommandCenterItem({
       id: "move-agents",
-      title: "워크스페이스 이동 (에이전트 / 파일 탭)",
+      title: "워크스페이스 관리 — 에이전트·파일 탭 이동, 에이전트 이름 변경 · wsmanage",
       icon: "ArrowRightLeft",
-      keywords: ["wsmove", "move", "workspace", "agent", "이동", "워크스페이스", "에이전트"],
+      keywords: ["wsmanage", "manage", "관리", "rename", "이름", "move", "workspace", "agent", "이동", "워크스페이스", "에이전트"],
       context: "workspace",
       onSelect({ workspace }) {
         if (!openMoveAgentsDialog(workspace.id)) showToast("사이드바가 숨겨져 있어 열 수 없습니다.", true);

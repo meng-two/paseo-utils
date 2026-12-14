@@ -72,6 +72,7 @@ declare const window: {
   getComputedStyle(element: DomElement): { overflowX: string; overflowY: string; transform: string };
   setTimeout(handler: () => void, ms: number): unknown;
 };
+declare const localStorage: { getItem(key: string): string | null };
 declare const document: {
   activeElement: DomElement | null;
   body: DomElement;
@@ -283,6 +284,31 @@ export function selectionLines(): SelectionLines {
   before.setStart(scrollRoot(element), 0);
   before.setEnd(range.startContainer, range.startOffset);
   return { kind: "text", text, occurrence: countOccurrences(plain(before.toString()), needle) };
+}
+
+/** How the app's sidebar orders workspaces, read from the app's own storage. Web only. */
+export interface SidebarOrder {
+  /** `manual`, `created`, `lastPrompt`, or a status sort. */
+  sort: string;
+  /** Manually ordered workspace ids, per project, as one list each. */
+  manual: string[][];
+}
+
+/** Undocumented app storage (`sidebar-view`, `sidebar-project-workspace-order`); null when unreadable. */
+export function sidebarOrder(): SidebarOrder | null {
+  if (Platform.OS !== "web") return null;
+  try {
+    const view = JSON.parse(localStorage.getItem("sidebar-view") ?? "null");
+    const order = JSON.parse(localStorage.getItem("sidebar-project-workspace-order") ?? "null");
+    const byProject: Record<string, string[]> = order?.state?.workspaceOrderByProject ?? {};
+    return {
+      sort: view?.state?.workspaceSort ?? "created",
+      // Keys are `<serverId>:<workspaceId>`.
+      manual: Object.values(byProject).map((keys) => keys.map((k) => k.slice(k.indexOf(":") + 1))),
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** A short message at the bottom of the window. Web only. */
