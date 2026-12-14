@@ -1,9 +1,18 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { findClaudeMdTarget, readClaudeMd } from "./server/claude-md";
 import { pathInfo, reveal } from "./server/paths";
-import { moveAgents, moveSources, moveTarget, renameAgent, takeMoveResult } from "./server/move-agents";
+import { moveSources, moveTarget, renameAgent } from "./server/move-agents";
+import { cancelQueued, clearLog, getQueue, requestMove, startMoveQueue } from "./server/move-queue";
 import { openTerminal } from "./server/terminal";
-import { moveAgentsRpc, moveSourcesRpc, moveTargetRpc, renameAgentRpc } from "./shared/move-agents";
+import {
+  moveAgentsRpc,
+  moveCancelRpc,
+  moveClearLogRpc,
+  moveQueueRpc,
+  moveSourcesRpc,
+  moveTargetRpc,
+  renameAgentRpc,
+} from "./shared/move-agents";
 import { claudeMdRpc, claudeMdTargetRpc } from "./shared/claude-md";
 import { pathInfoRpc, revealRpc } from "./shared/paths";
 import { openTerminalRpc } from "./shared/terminal";
@@ -19,22 +28,15 @@ export default function contribute(server: PluginServerContext) {
   server.handle(moveSourcesRpc, ({ workspaceId }) => moveSources(workspaceId));
   server.handle(moveTargetRpc, (input, { paseo }) => moveTarget(paseo, input));
   server.handle(renameAgentRpc, ({ agentId, name }) => renameAgent(agentId, name));
-  server.handle(moveAgentsRpc, ({ agentIds, targetWorkspaceId }) => moveAgents(agentIds, targetWorkspaceId));
-  // A move restarts the daemon, so its result is reported by the next start.
-  takeMoveResult()
-    .then((result) => {
-      if (!result) return;
-      const ok = result.errors.length === 0;
-      return server.notifications.send({
-        title: ok ? "에이전트 이동 완료" : "에이전트 이동 중 문제 발생",
-        body: [
-          result.moved.length ? `이동: ${result.moved.join(", ")}` : "이동된 에이전트 없음",
-          ...result.errors,
-          `로그: ${result.logFile}`,
-        ].join("\n"),
-        key: "paseo-utils-move-agents",
-      });
-    })
-    .catch((error) => console.error("[move-agents] Failed to report result", error));
-  return () => {};
+  server.handle(moveAgentsRpc, (input, { paseo }) => requestMove(paseo, input));
+  server.handle(moveQueueRpc, () => getQueue());
+  server.handle(moveCancelRpc, async ({ id }) => (await cancelQueued(id), {}));
+  server.handle(moveClearLogRpc, async () => (await clearLog(), {}));
+  // Reports the last move's result (a move restarts the daemon), then runs queued moves.
+  const stopQueue = startMoveQueue((title, body) => {
+    server.notifications
+      .send({ title, body, key: `paseo-utils-move-${Date.now()}` })
+      .catch((error) => console.error("[move-agents] Failed to notify", error));
+  });
+  return () => stopQueue();
 }

@@ -49,6 +49,45 @@ export const renameAgentRpc = defineRpc({
  */
 export const moveAgentsRpc = defineRpc({
   name: "move.agents",
-  input: z.object({ agentIds: z.array(z.string()).min(1), targetWorkspaceId: z.string() }),
-  output: z.object({ logFile: z.string() }),
+  input: z.object({
+    agentIds: z.array(z.string()).min(1),
+    sourceWorkspaceId: z.string(),
+    targetWorkspaceId: z.string(),
+  }),
+  /** `queued`: an agent is working, so the move waits until every one of them is done. */
+  output: z.object({ queued: z.boolean() }),
+});
+
+const logEntrySchema = z.object({ at: z.string(), level: z.enum(["info", "error"]), message: z.string() });
+export type MoveLogEntry = z.infer<typeof logEntrySchema>;
+
+const queueEntrySchema = z.object({
+  id: z.string(),
+  agentIds: z.array(z.string()),
+  agentTitles: z.array(z.string()),
+  sourceWorkspaceId: z.string(),
+  targetWorkspaceId: z.string(),
+  sourceName: z.string(),
+  targetName: z.string(),
+  createdAt: z.string(),
+});
+export type MoveQueueEntry = z.infer<typeof queueEntrySchema>;
+
+/** Moves waiting for their agents to finish, and the log, newest first. */
+export const moveQueueRpc = defineRpc({
+  name: "move.queue",
+  input: z.object({}),
+  output: z.object({ queue: z.array(queueEntrySchema), log: z.array(logEntrySchema) }),
+});
+
+export const moveCancelRpc = defineRpc({
+  name: "move.cancel",
+  input: z.object({ id: z.string() }),
+  output: z.object({}),
+});
+
+export const moveClearLogRpc = defineRpc({
+  name: "move.clear-log",
+  input: z.object({}),
+  output: z.object({}),
 });

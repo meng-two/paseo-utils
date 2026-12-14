@@ -103,7 +103,8 @@ function decodeWorkspaceSegment(segment: string): string {
 }
 
 /** The workspace open in the app's current route, or null outside a workspace. */
-function currentWorkspaceId(): string | null {
+export function currentWorkspaceId(): string | null {
+  if (Platform.OS !== "web") return null;
   const { pathname, hash } = window.location;
   const match = WORKSPACE_ROUTE.exec(pathname) ?? WORKSPACE_ROUTE.exec(hash);
   return match ? decodeWorkspaceSegment(match[1]) : null;

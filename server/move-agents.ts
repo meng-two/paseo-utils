@@ -5,7 +5,7 @@ import * as path from "node:path";
 import type { PaseoApi } from "@getpaseo/client";
 import type { MoveAgent, MoveWorkspace } from "../shared/move-agents";
 
-const home = process.env.PASEO_HOME ?? path.join(os.homedir(), ".paseo");
+export const home = process.env.PASEO_HOME ?? path.join(os.homedir(), ".paseo");
 const agentsDir = path.join(home, "agents");
 /** Plans, logs, backups and the last result of the helper. */
 const workDir = path.join(os.tmpdir(), "paseo-move-agents");
@@ -21,6 +21,7 @@ interface WorkspaceRecord {
   displayName: string | null;
   title: string | null;
   archivedAt: string | null;
+  background?: boolean;
 }
 
 interface AgentRecord {
@@ -33,12 +34,12 @@ interface AgentRecord {
   internal?: boolean;
 }
 
-async function readWorkspaces(): Promise<WorkspaceRecord[]> {
+export async function readWorkspaces(): Promise<WorkspaceRecord[]> {
   return JSON.parse(await readFile(path.join(home, "projects", "workspaces.json"), "utf8"));
 }
 
 /** Every agent record with the file it lives in. */
-async function readAgents(): Promise<{ file: string; record: AgentRecord }[]> {
+export async function readAgents(): Promise<{ file: string; record: AgentRecord }[]> {
   const out: { file: string; record: AgentRecord }[] = [];
   for (const dir of await readdir(agentsDir, { withFileTypes: true })) {
     if (!dir.isDirectory()) continue;
@@ -61,7 +62,8 @@ export async function moveSources(workspaceId: string): Promise<{ workspaces: Mo
   const source = all.find((w) => w.workspaceId === workspaceId);
   if (!source) throw new Error(`워크스페이스를 찾지 못했습니다: ${workspaceId}`);
   const workspaces = all
-    .filter((w) => w.projectId === source.projectId && !w.archivedAt)
+    // The sidebar hides background workspaces; keep the one the dialog was opened from.
+    .filter((w) => w.projectId === source.projectId && !w.archivedAt && (!w.background || w.workspaceId === workspaceId))
     .map((w) => ({ id: w.workspaceId, projectId: w.projectId, name: w.title || w.displayName || w.workspaceId, cwd: w.cwd }));
   const ids = new Set(workspaces.map((w) => w.id));
   const agents = (await readAgents())
@@ -171,20 +173,23 @@ export async function renameAgent(agentId: string, name: string): Promise<{}> {
   return {};
 }
 
-export async function moveAgents(agentIds: string[], targetWorkspaceId: string): Promise<{ logFile: string }> {
+/** Restarts the daemon once to move every agent to its own target. */
+export async function moveAgents(targets: { agentId: string; targetWorkspaceId: string }[]): Promise<{ logFile: string }> {
   if (process.platform !== "win32") throw new Error(`Unsupported platform: ${process.platform}`);
-  const target = (await readWorkspaces()).find((w) => w.workspaceId === targetWorkspaceId);
-  if (!target) throw new Error(`대상 워크스페이스를 찾지 못했습니다: ${targetWorkspaceId}`);
-  const wanted = new Set(agentIds);
-  const moves = (await readAgents())
-    .filter(({ record }) => wanted.has(record.id))
-    .map(({ file, record }) => ({
-      file,
-      title: record.title || record.id.slice(0, 8),
+  const workspaces = await readWorkspaces();
+  const agents = await readAgents();
+  const moves = targets.map(({ agentId, targetWorkspaceId }) => {
+    const target = workspaces.find((w) => w.workspaceId === targetWorkspaceId);
+    if (!target) throw new Error(`대상 워크스페이스를 찾지 못했습니다: ${targetWorkspaceId}`);
+    const found = agents.find(({ record }) => record.id === agentId);
+    if (!found) throw new Error(`에이전트 기록을 찾지 못했습니다: ${agentId}`);
+    return {
+      file: found.file,
+      title: found.record.title || agentId.slice(0, 8),
       workspaceId: targetWorkspaceId,
-      cwd: path.resolve(record.cwd) === path.resolve(target.cwd) ? null : target.cwd,
-    }));
-  if (moves.length !== wanted.size) throw new Error("일부 에이전트 기록을 찾지 못했습니다.");
+      cwd: path.resolve(found.record.cwd) === path.resolve(target.cwd) ? null : target.cwd,
+    };
+  });
 
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const runDir = path.join(workDir, stamp);

@@ -1,10 +1,19 @@
 import { type PluginSidebarItemProps, type PluginWorkspaceLayout, useRpc, useWorkspaces } from "@getpaseo/plugin/client";
-import { Icon } from "@getpaseo/plugin/client/ui";
+import { Icon, SidebarRow } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { type MoveAgent, moveAgentsRpc, moveSourcesRpc, moveTargetRpc, renameAgentRpc } from "../shared/move-agents";
-import { showToast, sidebarOrder } from "./web";
+import {
+  type MoveAgent,
+  moveAgentsRpc,
+  moveCancelRpc,
+  moveClearLogRpc,
+  moveQueueRpc,
+  moveSourcesRpc,
+  moveTargetRpc,
+  renameAgentRpc,
+} from "../shared/move-agents";
+import { currentWorkspaceId, showToast, sidebarOrder } from "./web";
 
 /** Opens the dialog for a workspace; set while a dialog host is mounted. */
 let opener: ((workspaceId: string) => void) | null = null;
@@ -104,7 +113,7 @@ function useSidebarOrdered<W extends { id: string }>(list: W[]): W[] {
 
 const baseName =(p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 
-/** Mounted through a sidebar item that draws no row: it only holds the move dialog. */
+/** The sidebar shortcut row; it also holds the dialog so the dialog can open over any screen. */
 export function MoveAgentsDialogHost({ theme }: PluginSidebarItemProps) {
   const [initial, setInitial] = useState<string | null>(null);
   useEffect(() => {
@@ -115,8 +124,159 @@ export function MoveAgentsDialogHost({ theme }: PluginSidebarItemProps) {
       if (opener === open) opener = null;
     };
   }, []);
-  if (initial === null) return null;
-  return <MoveAgentsDialog key={initial} initial={initial} theme={theme} close={() => setInitial(null)} />;
+  const openHere = () => {
+    const id = currentWorkspaceId();
+    if (!id) return showToast("워크스페이스를 연 상태에서 사용할 수 있습니다.", true);
+    setInitial(id);
+  };
+  return (
+    <>
+      <SidebarRow icon="ArrowRightLeft" label="워크스페이스 관리" active={initial !== null} onPress={openHere} />
+      {initial === null ? null : (
+        <MoveAgentsDialog key={initial} initial={initial} theme={theme} close={() => setInitial(null)} />
+      )}
+    </>
+  );
+}
+
+interface Option {
+  value: string;
+  label: string;
+  hint: string;
+  icon: string;
+}
+
+/** A closed field that opens its options in place, below it. */
+function Dropdown({
+  theme,
+  value,
+  options,
+  onChange,
+  placeholder,
+}: {
+  theme: Theme;
+  value: string | null;
+  options: Option[];
+  onChange: (value: string) => void;
+  placeholder: string;
+}) {
+  const c = theme.colors;
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.value === value);
+  const line = (o: Option | undefined, selected = false) => (
+    <>
+      <Icon name={o?.icon ?? "LayoutGrid"} size={14} color={selected ? c.accent : c.foregroundMuted} />
+      <Text style={{ color: o ? c.foreground : c.foregroundMuted, fontSize: 13, flexShrink: 1 }} numberOfLines={1}>
+        {o?.label ?? placeholder}
+      </Text>
+      <Text style={{ color: c.foregroundMuted, fontSize: 12, flex: 1, textAlign: "right" }} numberOfLines={1}>
+        {o?.hint ?? ""}
+      </Text>
+    </>
+  );
+  return (
+    <View style={{ borderWidth: 1, borderColor: open ? c.accent : c.border, borderRadius: 8 }}>
+      <Pressable
+        accessibilityRole="button"
+        style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 8 }}
+        onPress={() => setOpen(!open)}
+      >
+        {line(current)}
+        <Icon name={open ? "ChevronUp" : "ChevronDown"} size={14} color={c.foregroundMuted} />
+      </Pressable>
+      {open ? (
+        <View style={{ borderTopWidth: 1, borderTopColor: c.border, padding: 4 }}>
+          {options.map((o) => (
+            <Pressable
+              key={o.value}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingHorizontal: 8,
+                paddingVertical: 6,
+                borderRadius: 6,
+                backgroundColor: o.value === value ? c.surface2 : "transparent",
+              }}
+              onPress={() => (onChange(o.value), setOpen(false))}
+            >
+              {line(o, o.value === value)}
+              <View style={{ width: 14 }}>
+                {o.value === value ? <Icon name="Check" size={14} color={c.accent} /> : null}
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function QueueAndLog({ theme }: { theme: Theme }) {
+  const c = theme.colors;
+  const fetchQueue = useRpc(moveQueueRpc);
+  const cancel = useRpc(moveCancelRpc);
+  const clear = useRpc(moveClearLogRpc);
+  const query = useQuery({
+    queryKey: ["paseo-utils", "move-queue"],
+    queryFn: () => fetchQueue({}),
+    refetchInterval: 5000,
+  });
+  const queue = query.data?.queue ?? [];
+  const log = query.data?.log ?? [];
+  const muted = { color: c.foregroundMuted, fontSize: 12 } as const;
+  const run = (work: Promise<unknown>) =>
+    work.then(
+      () => query.refetch(),
+      (error: unknown) => showToast(error instanceof Error ? error.message : String(error), true),
+    );
+  const when = (iso: string) => new Date(iso).toLocaleString();
+  return (
+    <>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10, marginBottom: 4 }}>
+        <Icon name="Clock" size={14} color={c.foregroundMuted} />
+        <Text style={{ ...muted, fontWeight: "600", flex: 1 }}>이동 예약 ({queue.length})</Text>
+      </View>
+      <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 4 }}>
+        {queue.length === 0 ? <Text style={{ ...muted, padding: 8 }}>예약된 이동이 없습니다.</Text> : null}
+        {queue.map((e) => (
+          <View key={e.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 6 }}>
+            <Icon name="Bot" size={14} color={c.foregroundMuted} />
+            <Text style={{ color: c.foreground, fontSize: 13, flex: 1 }} numberOfLines={2}>
+              {e.agentTitles.join(", ")} : {e.sourceName} → {e.targetName}
+            </Text>
+            <Text style={muted}>{when(e.createdAt)}</Text>
+            <Pressable accessibilityLabel="예약 취소" hitSlop={6} onPress={() => run(cancel({ id: e.id }))}>
+              <Icon name="X" size={14} color={c.foregroundMuted} />
+            </Pressable>
+          </View>
+        ))}
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10, marginBottom: 4 }}>
+        <Icon name="ScrollText" size={14} color={c.foregroundMuted} />
+        <Text style={{ ...muted, fontWeight: "600", flex: 1 }}>기록</Text>
+        {log.length > 0 ? (
+          <Pressable hitSlop={6} onPress={() => run(clear({}))}>
+            <Text style={{ color: c.accent, fontSize: 12 }}>지우기</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      <View style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, padding: 4 }}>
+        {log.length === 0 ? <Text style={{ ...muted, padding: 8 }}>기록이 없습니다.</Text> : null}
+        {log.slice(0, 30).map((l, i) => (
+          <View key={`${l.at}-${i}`} style={{ flexDirection: "row", gap: 8, paddingHorizontal: 10, paddingVertical: 4 }}>
+            <Icon
+              name={l.level === "error" ? "CircleAlert" : "Info"}
+              size={13}
+              color={l.level === "error" ? c.statusDanger : c.foregroundMuted}
+            />
+            <Text style={{ color: l.level === "error" ? c.statusDanger : c.foreground, fontSize: 12, flex: 1 }}>{l.message}</Text>
+            <Text style={muted}>{when(l.at)}</Text>
+          </View>
+        ))}
+      </View>
+    </>
+  );
 }
 
 type Theme = PluginSidebarItemProps["theme"];
@@ -256,13 +416,21 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
           from.close(file.tabId);
         }
       }
-      // The agents' tabs would point at agents that left the workspace.
-      for (const item of items) {
-        if (item.kind === "agent" && item.tabId && picked.has(item.key)) from.close(item.tabId);
-      }
       if (chosenAgents.length > 0) {
-        await startMove({ agentIds: chosenAgents.map((a) => a.id), targetWorkspaceId: targetId });
-        showToast("데몬을 재시작해 에이전트를 옮깁니다. 다시 연결되면 결과 알림이 뜹니다.");
+        const { queued } = await startMove({
+          agentIds: chosenAgents.map((a) => a.id),
+          sourceWorkspaceId: source,
+          targetWorkspaceId: targetId,
+        });
+        if (queued) {
+          showToast("작업 중인 에이전트가 있어 이동을 예약했습니다. 끝나면 자동으로 옮깁니다.");
+        } else {
+          // The agents' tabs would point at agents that left the workspace.
+          for (const item of items) {
+            if (item.kind === "agent" && item.tabId && picked.has(item.key)) from.close(item.tabId);
+          }
+          showToast("데몬을 재시작해 에이전트를 옮깁니다. 다시 연결되면 결과 알림이 뜹니다.");
+        }
       } else {
         showToast(`파일 탭 ${chosenFiles.length}개를 옮겼습니다.`);
       }
@@ -300,23 +468,17 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
   const Check = ({ on }: { on: boolean }) => (
     <Icon name={on ? "SquareCheck" : "Square"} size={16} color={on ? c.accent : c.foregroundMuted} />
   );
-  const Radio = ({ on }: { on: boolean }) => (
-    <Icon name={on ? "CircleDot" : "Circle"} size={16} color={on ? c.accent : c.foregroundMuted} />
-  );
   const statusColor = (s: string) => (s === "running" ? c.statusDanger : s === "idle" ? c.statusSuccess : c.foregroundMuted);
 
-  const workspaceRow = (w: (typeof workspaces)[number], on: boolean, onPress: () => void) => (
-    <Pressable key={w.id} style={row(on)} onPress={onPress}>
-      <Radio on={on} />
-      <Icon name="LayoutGrid" size={14} color={c.foregroundMuted} />
-      <Text style={{ color: c.foreground, fontSize: body, flexShrink: 1 }} numberOfLines={1}>
-        {w.name}
-      </Text>
-      <Text style={{ ...muted, flex: 1, textAlign: "right" }} numberOfLines={1}>
-        {w.cwd}
-      </Text>
-    </Pressable>
-  );
+  // Same-named workspaces get a short id so they can be told apart.
+  const names = new Map<string, number>();
+  for (const w of workspaces) names.set(w.name, (names.get(w.name) ?? 0) + 1);
+  const wsLabel = (w: (typeof workspaces)[number]) => ((names.get(w.name) ?? 0) > 1 ? `${w.name} (${w.id.slice(-4)})` : w.name);
+  const sourceOptions = workspaces.map((w) => ({ value: w.id, label: wsLabel(w), hint: w.cwd, icon: "LayoutGrid" }));
+  const targetOptions = [
+    { value: NEW, label: "새 워크스페이스", hint: sourceWs?.cwd ?? "", icon: "Plus" },
+    ...workspaces.filter((w) => w.id !== source).map((w) => ({ value: w.id, label: wsLabel(w), hint: w.cwd, icon: "LayoutGrid" })),
+  ];
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={close}>
@@ -350,7 +512,7 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
 
           <ScrollView style={{ flexShrink: 1 }}>
             <Section icon="LogOut" title="보낼 워크스페이스" />
-            <View style={card}>{workspaces.map((w) => workspaceRow(w, w.id === source, () => pickSource(w.id)))}</View>
+            <Dropdown theme={theme} value={source} options={sourceOptions} onChange={pickSource} placeholder="선택" />
 
             <Section
               icon="ListChecks"
@@ -403,40 +565,34 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
             <Text style={{ ...muted, marginTop: 4 }}>에이전트 이름을 누르면 바로 바꿀 수 있습니다(데몬 재시작 없음).</Text>
 
             <Section icon="LogIn" title="받을 워크스페이스" />
-            <View style={card}>
-              <Pressable style={row(target === NEW)} onPress={() => (setTarget(NEW), setArmed(false))}>
-                <Radio on={target === NEW} />
-                <Icon name="Plus" size={14} color={c.foregroundMuted} />
-                <Text style={{ color: c.foreground, fontSize: body }}>새 워크스페이스</Text>
-                <Text style={{ ...muted, flex: 1, textAlign: "right" }} numberOfLines={1}>
-                  {sourceWs?.cwd ?? ""}
-                </Text>
-              </Pressable>
-              {target === NEW ? (
-                <TextInput
-                  autoFocus
-                  value={newTitle}
-                  onChangeText={setNewTitle}
-                  placeholder="새 워크스페이스 이름"
-                  placeholderTextColor={c.foregroundMuted}
-                  style={{
-                    color: c.foreground,
-                    fontSize: body,
-                    marginLeft: 34,
-                    marginRight: 8,
-                    marginBottom: 4,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    borderRadius: 6,
-                    borderWidth: 1,
-                    borderColor: c.border,
-                  }}
-                />
-              ) : null}
-              {workspaces
-                .filter((w) => w.id !== source)
-                .map((w) => workspaceRow(w, w.id === target, () => (setTarget(w.id), setArmed(false))))}
-            </View>
+            <Dropdown
+              theme={theme}
+              value={target}
+              options={targetOptions}
+              onChange={(v) => (setTarget(v), setArmed(false))}
+              placeholder="받을 워크스페이스 선택"
+            />
+            {target === NEW ? (
+              <TextInput
+                autoFocus
+                value={newTitle}
+                onChangeText={setNewTitle}
+                placeholder="새 워크스페이스 이름"
+                placeholderTextColor={c.foregroundMuted}
+                style={{
+                  color: c.foreground,
+                  fontSize: body,
+                  marginTop: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 7,
+                  borderRadius: 6,
+                  borderWidth: 1,
+                  borderColor: c.border,
+                }}
+              />
+            ) : null}
+
+            <QueueAndLog theme={theme} />
           </ScrollView>
 
           {chosenAgents.length > 0 ? (
@@ -457,7 +613,9 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
                 </Text>
               </View>
               {running.length > 0 ? (
-                <Text style={{ color: c.statusDanger, fontSize: small }}>실행 중: {running.map((a) => a.title).join(", ")}</Text>
+                <Text style={{ color: c.statusWarning, fontSize: small }}>
+                  작업 중: {running.map((a) => a.title).join(", ")} — 바로 옮기지 않고 예약합니다. 작업이 모두 끝나면 자동으로 이동합니다.
+                </Text>
               ) : null}
               {cwdChanges.length > 0 ? (
                 <Text style={{ color: c.statusWarning, fontSize: small }}>
@@ -496,7 +654,13 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
             >
               <Icon name={armed ? "RotateCw" : "ArrowRight"} size={14} color={c.accentForeground} />
               <Text style={{ color: c.accentForeground, fontSize: body, fontWeight: "600" }}>
-                {busy ? "옮기는 중…" : armed ? "데몬 재시작하고 이동" : "이동"}
+                {busy
+                  ? "옮기는 중…"
+                  : armed
+                    ? running.length > 0
+                      ? "끝나면 재시작하고 이동 (예약)"
+                      : "데몬 재시작하고 이동"
+                    : "이동"}
               </Text>
             </Pressable>
           </View>
