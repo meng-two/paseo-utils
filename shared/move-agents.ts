@@ -38,7 +38,7 @@ export const moveTargetRpc = defineRpc({
 
 /** Renames an agent on the running daemon; no restart. */
 export const renameAgentRpc = defineRpc({
-  name: "move.renameAgent",
+  name: "move.rename-agent",
   input: z.object({ agentId: z.string(), name: z.string().min(1) }),
   output: z.object({}),
 });
