@@ -11,6 +11,7 @@ import {
   moveClearLogRpc,
   moveQueueRpc,
   moveSourcesRpc,
+  moveTabsClosedRpc,
   moveTargetRpc,
   renameAgentRpc,
 } from "../shared/move-agents";
@@ -160,6 +161,7 @@ export function MoveAgentsDialogHost({ theme }: PluginSidebarItemProps) {
       if (opener === open) opener = null;
     };
   }, []);
+  useCloseMovedTabs();
   const openHere = () => {
     const id = currentWorkspaceId();
     if (!id) return showToast("워크스페이스를 연 상태에서 사용할 수 있습니다.", true);
@@ -173,6 +175,38 @@ export function MoveAgentsDialogHost({ theme }: PluginSidebarItemProps) {
       )}
     </>
   );
+}
+
+/**
+ * When a move is about to restart the daemon, closes its agents' tabs in the workspace they leave,
+ * which would otherwise stay as empty agents. Closing archives the agent; the move unarchives it.
+ */
+function useCloseMovedTabs(): void {
+  const fetchQueue = useRpc(moveQueueRpc);
+  const ack = useRpc(moveTabsClosedRpc);
+  const query = useQuery({
+    queryKey: ["paseo-utils", "move-queue"],
+    queryFn: () => fetchQueue({}),
+    refetchInterval: 2000,
+  });
+  const done = useMemo(() => new Set<string>(), []);
+  useEffect(() => {
+    const closing = (query.data?.queue ?? []).filter((e) => e.closingSince && !e.tabsClosed && !done.has(e.id));
+    if (closing.length === 0 || !layoutOf) return;
+    for (const entry of closing) {
+      done.add(entry.id);
+      try {
+        const layout = layoutOf(entry.sourceWorkspaceId);
+        for (const tab of layout.get().tabs) {
+          if (typeof tab.params.agentId === "string" && entry.agentIds.includes(tab.params.agentId)) layout.close(tab.id);
+        }
+      } catch (error) {
+        // A workspace this client does not show has no tabs to close.
+        console.warn("[paseo-utils] Could not close moved agent tabs", error);
+      }
+    }
+    ack({ ids: closing.map((e) => e.id) }).catch((error) => console.error("[paseo-utils] move.tabs-closed failed", error));
+  }, [query.data, ack, done]);
 }
 
 interface Option {
@@ -488,7 +522,7 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
         if (queued) {
           showToast("작업 중인 에이전트가 있어 이동을 예약했습니다. 끝나면 자동으로 옮깁니다.");
         } else {
-          // Agent tabs stay open: closing one archives the agent.
+          // The agents' old tabs close just before the restart (useCloseMovedTabs).
           showToast("데몬을 재시작해 에이전트를 옮깁니다. 다시 연결되면 결과 알림이 뜹니다.");
         }
       } else {

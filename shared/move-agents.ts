@@ -74,6 +74,9 @@ const queueEntrySchema = z.object({
   sourceName: z.string(),
   targetName: z.string(),
   createdAt: z.string(),
+  /** Set when the host went idle: clients close the agents' old tabs, then the daemon restarts. */
+  closingSince: z.string().nullable().optional(),
+  tabsClosed: z.boolean().optional(),
 });
 export type MoveQueueEntry = z.infer<typeof queueEntrySchema>;
 
@@ -82,6 +85,13 @@ export const moveQueueRpc = defineRpc({
   name: "move.queue",
   input: z.object({}),
   output: z.object({ queue: z.array(queueEntrySchema), log: z.array(logEntrySchema) }),
+});
+
+/** A client closed the old tabs of these closing moves' agents. */
+export const moveTabsClosedRpc = defineRpc({
+  name: "move.tabs-closed",
+  input: z.object({ ids: z.array(z.string()) }),
+  output: z.object({}),
 });
 
 export const moveCancelRpc = defineRpc({
