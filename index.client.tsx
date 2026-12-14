@@ -81,7 +81,7 @@ export default function contribute(client: PluginClientContext) {
       id: "move-agents",
       title: "워크스페이스 이동 (에이전트 / 파일 탭)",
       icon: "ArrowRightLeft",
-      keywords: ["move", "workspace", "agent", "이동", "워크스페이스", "에이전트"],
+      keywords: ["wsmove", "move", "workspace", "agent", "이동", "워크스페이스", "에이전트"],
       context: "workspace",
       onSelect({ workspace }) {
         if (!openMoveAgentsDialog(workspace.id)) showToast("사이드바가 숨겨져 있어 열 수 없습니다.", true);
