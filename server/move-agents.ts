@@ -154,6 +154,23 @@ function resolveCli(): string {
   return execFileSync("where.exe", ["paseo"], { encoding: "utf8" }).split(/\r?\n/)[0].trim();
 }
 
+/** The SDK has no rename, so this goes through `paseo agent update`, which the daemon applies live. */
+export async function renameAgent(agentId: string, name: string): Promise<{}> {
+  const clean = name.replace(/[\r\n]+/g, " ").trim();
+  // cmd.exe cannot quote these safely.
+  if (/["%^!]/.test(clean)) throw new Error('이름에 " % ^ ! 는 쓸 수 없습니다.');
+  if (!/^[\w-]+$/.test(agentId)) throw new Error(`잘못된 에이전트 id: ${agentId}`);
+  if (process.platform !== "win32") {
+    execFileSync("paseo", ["agent", "update", agentId, "--name", clean], { encoding: "utf8" });
+    return {};
+  }
+  execFileSync("cmd.exe", ["/d", "/s", "/c", `""${resolveCli()}" agent update ${agentId} --name "${clean}""`], {
+    encoding: "utf8",
+    windowsVerbatimArguments: true,
+  });
+  return {};
+}
+
 export async function moveAgents(agentIds: string[], targetWorkspaceId: string): Promise<{ logFile: string }> {
   if (process.platform !== "win32") throw new Error(`Unsupported platform: ${process.platform}`);
   const target = (await readWorkspaces()).find((w) => w.workspaceId === targetWorkspaceId);

@@ -1,9 +1,9 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { findClaudeMdTarget, readClaudeMd } from "./server/claude-md";
 import { pathInfo, reveal } from "./server/paths";
-import { moveAgents, moveSources, moveTarget, takeMoveResult } from "./server/move-agents";
+import { moveAgents, moveSources, moveTarget, renameAgent, takeMoveResult } from "./server/move-agents";
 import { openTerminal } from "./server/terminal";
-import { moveAgentsRpc, moveSourcesRpc, moveTargetRpc } from "./shared/move-agents";
+import { moveAgentsRpc, moveSourcesRpc, moveTargetRpc, renameAgentRpc } from "./shared/move-agents";
 import { claudeMdRpc, claudeMdTargetRpc } from "./shared/claude-md";
 import { pathInfoRpc, revealRpc } from "./shared/paths";
 import { openTerminalRpc } from "./shared/terminal";
@@ -18,6 +18,7 @@ export default function contribute(server: PluginServerContext) {
   );
   server.handle(moveSourcesRpc, ({ workspaceId }) => moveSources(workspaceId));
   server.handle(moveTargetRpc, (input, { paseo }) => moveTarget(paseo, input));
+  server.handle(renameAgentRpc, ({ agentId, name }) => renameAgent(agentId, name));
   server.handle(moveAgentsRpc, ({ agentIds, targetWorkspaceId }) => moveAgents(agentIds, targetWorkspaceId));
   // A move restarts the daemon, so its result is reported by the next start.
   takeMoveResult()

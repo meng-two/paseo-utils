@@ -12,7 +12,7 @@ declare module "node:child_process" {
   export function execFileSync(
     file: string,
     args: readonly string[],
-    options: { encoding: "utf8" } | { stdio: "ignore"; windowsHide?: boolean },
+    options: { encoding: "utf8"; windowsVerbatimArguments?: boolean } | { stdio: "ignore"; windowsHide?: boolean },
   ): string;
 }
 

@@ -36,6 +36,13 @@ export const moveTargetRpc = defineRpc({
   output: z.object({ workspaceId: z.string() }),
 });
 
+/** Renames an agent on the running daemon; no restart. */
+export const renameAgentRpc = defineRpc({
+  name: "move.renameAgent",
+  input: z.object({ agentId: z.string(), name: z.string().min(1) }),
+  output: z.object({}),
+});
+
 /**
  * Starts a detached helper that stops the daemon, rewrites the agents' records to the target
  * workspace, and starts the daemon again. Resolves before the daemon stops.
