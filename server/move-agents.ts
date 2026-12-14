@@ -22,6 +22,18 @@ interface WorkspaceRecord {
   title: string | null;
   archivedAt: string | null;
   background?: boolean;
+  createdAt?: string;
+}
+
+interface ProjectRecord {
+  projectId: string;
+  projectKey: string;
+  displayName: string | null;
+  customName: string | null;
+}
+
+async function readProjects(): Promise<ProjectRecord[]> {
+  return JSON.parse(await readFile(path.join(home, "projects", "projects.json"), "utf8"));
 }
 
 interface AgentRecord {
@@ -59,12 +71,22 @@ export async function readAgents(): Promise<{ file: string; record: AgentRecord 
 
 export async function moveSources(workspaceId: string): Promise<{ workspaces: MoveWorkspace[]; agents: MoveAgent[] }> {
   const all = await readWorkspaces();
-  const source = all.find((w) => w.workspaceId === workspaceId);
-  if (!source) throw new Error(`워크스페이스를 찾지 못했습니다: ${workspaceId}`);
+  const projects = await readProjects();
   const workspaces = all
     // The sidebar hides background workspaces; keep the one the dialog was opened from.
-    .filter((w) => w.projectId === source.projectId && !w.archivedAt && (!w.background || w.workspaceId === workspaceId))
-    .map((w) => ({ id: w.workspaceId, projectId: w.projectId, name: w.title || w.displayName || w.workspaceId, cwd: w.cwd }));
+    .filter((w) => !w.archivedAt && (!w.background || w.workspaceId === workspaceId))
+    .map((w) => {
+      const project = projects.find((p) => p.projectId === w.projectId);
+      return {
+        id: w.workspaceId,
+        projectId: w.projectId,
+        projectName: project?.customName || project?.displayName || w.projectId,
+        projectKey: project?.projectKey ?? w.projectId,
+        name: w.title || w.displayName || w.workspaceId,
+        cwd: w.cwd,
+        createdAt: w.createdAt ?? null,
+      };
+    });
   const ids = new Set(workspaces.map((w) => w.id));
   const agents = (await readAgents())
     .map(({ record: a }) => a)

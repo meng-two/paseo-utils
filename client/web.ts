@@ -291,8 +291,10 @@ export function selectionLines(): SelectionLines {
 export interface SidebarOrder {
   /** `manual`, `created`, `lastPrompt`, or a status sort. */
   sort: string;
-  /** Manually ordered workspace ids, per project, as one list each. */
-  manual: string[][];
+  /** Project view keys in the order the user dragged them: a project key, or `["<serverId>","<projectId>"]`. */
+  projectOrder: string[];
+  /** Manually ordered workspace ids, by project view key. */
+  manual: Record<string, string[]>;
 }
 
 /** Undocumented app storage (`sidebar-view`, `sidebar-project-workspace-order`); null when unreadable. */
@@ -304,8 +306,11 @@ export function sidebarOrder(): SidebarOrder | null {
     const byProject: Record<string, string[]> = order?.state?.workspaceOrderByProject ?? {};
     return {
       sort: view?.state?.workspaceSort ?? "created",
-      // Keys are `<serverId>:<workspaceId>`.
-      manual: Object.values(byProject).map((keys) => keys.map((k) => k.slice(k.indexOf(":") + 1))),
+      projectOrder: order?.state?.projectOrder ?? [],
+      // Workspace keys are `<serverId>:<workspaceId>`.
+      manual: Object.fromEntries(
+        Object.entries(byProject).map(([project, keys]) => [project, keys.map((k) => k.slice(k.indexOf(":") + 1))]),
+      ),
     };
   } catch {
     return null;

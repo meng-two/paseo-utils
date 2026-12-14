@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import {
   type MoveAgent,
+  type MoveWorkspace,
   moveAgentsRpc,
   moveCancelRpc,
   moveClearLogRpc,
@@ -84,31 +85,66 @@ function sourceItems(workspaceId: string, agents: MoveAgent[]): Item[] {
   return items;
 }
 
+/** `a - b`, with equal infinities as 0. */
+const diff = (a: number, b: number) => (a === b ? 0 : a - b);
 const time = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
 
-/** `list` in the order the app's sidebar shows it: manual order, or newest by creation or last prompt. */
-function useSidebarOrdered<W extends { id: string }>(list: W[]): W[] {
-  const ids = useMemo(() => new Set(list.map((w) => w.id)), [list]);
-  const order = useMemo(() => sidebarOrder(), []);
-  const refs = useWorkspaces({
-    where: (w) => ids.has(w.id),
-    orderBy: (a, b) => {
-      if (order?.sort === "manual") {
-        const manual = order.manual.find((l) => l.includes(a.id) || l.includes(b.id)) ?? [];
-        const ia = manual.indexOf(a.id);
-        const ib = manual.indexOf(b.id);
-        if (ia !== ib) return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
-      }
-      const key = (w: typeof a) => (order?.sort === "lastPrompt" ? time(w.lastPromptAt) || time(w.createdAt) : time(w.createdAt));
-      return key(b) - key(a) || a.id.localeCompare(b.id);
-    },
+/** The app's sidebar view key for a project, among the keys it stored. */
+function viewKeyOf(keys: string[], w: MoveWorkspace): string | undefined {
+  return keys.find((k) => {
+    if (k === w.projectKey) return true;
+    if (!k.startsWith("[")) return false;
+    try {
+      return JSON.parse(k)[1] === w.projectId;
+    } catch {
+      return false;
+    }
   });
+}
+
+/**
+ * `list` in the order the app's sidebar shows it: projects in the dragged order, then by name;
+ * inside a project, the dragged order when sorting manually, else newest by creation or last prompt.
+ */
+function useSidebarOrdered(list: MoveWorkspace[]): MoveWorkspace[] {
+  const order = useMemo(() => sidebarOrder(), []);
+  const ids = useMemo(() => new Set(list.map((w) => w.id)), [list]);
+  // Last prompt times live only in the client's state.
+  const lastPrompt = new Map<string, number>();
+  const byPrompt = useWorkspaces({ where: (w) => ids.has(w.id), orderBy: ["lastPromptAt", "desc"] });
+  byPrompt.forEach((ref, i) => lastPrompt.set(ref.id, i));
   return useMemo(() => {
-    const byId = new Map(list.map((w) => [w.id, w]));
-    const sorted = refs.map((r) => byId.get(r.id)).filter((w): w is W => !!w);
-    // Workspaces this client does not know keep the daemon's order, last.
-    return [...sorted, ...list.filter((w) => !sorted.includes(w))];
-  }, [list, refs]);
+    const projectKeys = order?.projectOrder ?? [];
+    const manualKeys = Object.keys(order?.manual ?? {});
+    const projectRank = (w: MoveWorkspace) => {
+      const key = viewKeyOf(projectKeys, w);
+      return key === undefined ? Infinity : projectKeys.indexOf(key);
+    };
+    const manualRank = (w: MoveWorkspace) => {
+      const key = viewKeyOf(manualKeys, w);
+      const i = key === undefined ? -1 : order!.manual[key].indexOf(w.id);
+      return i < 0 ? Infinity : i;
+    };
+    const within = (a: MoveWorkspace, b: MoveWorkspace) => {
+      if (order?.sort === "manual") {
+        const d = diff(manualRank(a), manualRank(b));
+        if (d) return d;
+      }
+      if (order?.sort === "lastPrompt") {
+        const d = diff(lastPrompt.get(a.id) ?? Infinity, lastPrompt.get(b.id) ?? Infinity);
+        if (d) return d;
+      }
+      return time(b.createdAt) - time(a.createdAt) || a.id.localeCompare(b.id);
+    };
+    return [...list].sort(
+      (a, b) =>
+        diff(projectRank(a), projectRank(b)) ||
+        a.projectName.localeCompare(b.projectName, undefined, { sensitivity: "base", numeric: true }) ||
+        a.projectId.localeCompare(b.projectId) ||
+        within(a, b),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, order, byPrompt]);
 }
 
 const baseName =(p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
@@ -144,9 +180,11 @@ interface Option {
   label: string;
   hint: string;
   icon: string;
+  /** The project; consecutive options of one group share a header. */
+  group: string;
 }
 
-/** A closed field that opens its options in place, below it. */
+/** A closed field that opens a searchable list in place, below it. */
 function Dropdown({
   theme,
   value,
@@ -162,7 +200,14 @@ function Dropdown({
 }) {
   const c = theme.colors;
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const current = options.find((o) => o.value === value);
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = options.filter((o) => {
+    const text = `${o.label} ${o.hint} ${o.group}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+  const toggleOpen = () => (setSearch(""), setOpen(!open));
   const line = (o: Option | undefined, selected = false) => (
     <>
       <Icon name={o?.icon ?? "LayoutGrid"} size={14} color={selected ? c.accent : c.foregroundMuted} />
@@ -179,16 +224,38 @@ function Dropdown({
       <Pressable
         accessibilityRole="button"
         style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingVertical: 8 }}
-        onPress={() => setOpen(!open)}
+        onPress={toggleOpen}
       >
         {line(current)}
         <Icon name={open ? "ChevronUp" : "ChevronDown"} size={14} color={c.foregroundMuted} />
       </Pressable>
       {open ? (
         <View style={{ borderTopWidth: 1, borderTopColor: c.border, padding: 4 }}>
-          {options.map((o) => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingVertical: 4 }}>
+            <Icon name="Search" size={14} color={c.foregroundMuted} />
+            <TextInput
+              autoFocus
+              value={search}
+              onChangeText={setSearch}
+              onSubmitEditing={() => shown[0] && (onChange(shown[0].value), setOpen(false))}
+              onKeyPress={(e) => e.nativeEvent.key === "Escape" && setOpen(false)}
+              placeholder="검색 (이름·프로젝트·경로)"
+              placeholderTextColor={c.foregroundMuted}
+              style={{ flex: 1, color: c.foreground, fontSize: 13, paddingVertical: 4 }}
+            />
+          </View>
+          {shown.length === 0 ? (
+            <Text style={{ color: c.foregroundMuted, fontSize: 12, padding: 8 }}>일치하는 워크스페이스가 없습니다.</Text>
+          ) : null}
+          <ScrollView style={{ maxHeight: 320 }}>
+          {shown.map((o, i) => (
+            <View key={o.value}>
+            {o.group && o.group !== shown[i - 1]?.group ? (
+              <Text style={{ color: c.foregroundMuted, fontSize: 11, fontWeight: "600", paddingHorizontal: 8, paddingTop: 8, paddingBottom: 2 }}>
+                {o.group}
+              </Text>
+            ) : null}
             <Pressable
-              key={o.value}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -205,7 +272,9 @@ function Dropdown({
                 {o.value === value ? <Icon name="Check" size={14} color={c.accent} /> : null}
               </View>
             </Pressable>
+            </View>
           ))}
+          </ScrollView>
         </View>
       ) : null}
     </View>
@@ -470,14 +539,21 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
   );
   const statusColor = (s: string) => (s === "running" ? c.statusDanger : s === "idle" ? c.statusSuccess : c.foregroundMuted);
 
-  // Same-named workspaces get a short id so they can be told apart.
+  // Same-named workspaces of a project get a short id so they can be told apart.
   const names = new Map<string, number>();
-  for (const w of workspaces) names.set(w.name, (names.get(w.name) ?? 0) + 1);
-  const wsLabel = (w: (typeof workspaces)[number]) => ((names.get(w.name) ?? 0) > 1 ? `${w.name} (${w.id.slice(-4)})` : w.name);
-  const sourceOptions = workspaces.map((w) => ({ value: w.id, label: wsLabel(w), hint: w.cwd, icon: "LayoutGrid" }));
-  const targetOptions = [
-    { value: NEW, label: "새 워크스페이스", hint: sourceWs?.cwd ?? "", icon: "Plus" },
-    ...workspaces.filter((w) => w.id !== source).map((w) => ({ value: w.id, label: wsLabel(w), hint: w.cwd, icon: "LayoutGrid" })),
+  const nameKey = (w: MoveWorkspace) => `${w.projectId}\n${w.name}`;
+  for (const w of workspaces) names.set(nameKey(w), (names.get(nameKey(w)) ?? 0) + 1);
+  const option = (w: MoveWorkspace): Option => ({
+    value: w.id,
+    label: (names.get(nameKey(w)) ?? 0) > 1 ? `${w.name} (${w.id.slice(-4)})` : w.name,
+    hint: w.cwd,
+    icon: "LayoutGrid",
+    group: w.projectName,
+  });
+  const sourceOptions = workspaces.map(option);
+  const targetOptions: Option[] = [
+    { value: NEW, label: "새 워크스페이스", hint: sourceWs?.cwd ?? "", icon: "Plus", group: "" },
+    ...workspaces.filter((w) => w.id !== source).map(option),
   ];
 
   return (

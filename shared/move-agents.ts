@@ -4,8 +4,12 @@ import { z } from "zod";
 const workspaceSchema = z.object({
   id: z.string(),
   projectId: z.string(),
+  projectName: z.string(),
+  /** What the app's sidebar keys the project by in its stored order. */
+  projectKey: z.string(),
   name: z.string(),
   cwd: z.string(),
+  createdAt: z.string().nullable(),
 });
 
 const agentSchema = z.object({
@@ -19,7 +23,7 @@ const agentSchema = z.object({
 export type MoveWorkspace = z.infer<typeof workspaceSchema>;
 export type MoveAgent = z.infer<typeof agentSchema>;
 
-/** Unarchived workspaces of the source workspace's project, and the unarchived agents in them. */
+/** Every workspace the sidebar shows (plus `workspaceId`), and the unarchived agents in them. */
 export const moveSourcesRpc = defineRpc({
   name: "move.sources",
   input: z.object({ workspaceId: z.string() }),
