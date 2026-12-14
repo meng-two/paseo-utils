@@ -1,0 +1,218 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import type { PaseoApi } from "@getpaseo/client";
+import type { MoveAgent, MoveWorkspace } from "../shared/move-agents";
+
+const home = process.env.PASEO_HOME ?? path.join(os.homedir(), ".paseo");
+const agentsDir = path.join(home, "agents");
+/** Plans, logs, backups and the last result of the helper. */
+const workDir = path.join(os.tmpdir(), "paseo-move-agents");
+const resultFile = path.join(workDir, "result.json");
+
+/** `~/.paseo/agents/<name>` for a cwd, as Paseo names it. */
+const agentDirName = (cwd: string) => cwd.replace(/[:\\/]+/g, "-");
+
+interface WorkspaceRecord {
+  workspaceId: string;
+  projectId: string;
+  cwd: string;
+  displayName: string | null;
+  title: string | null;
+  archivedAt: string | null;
+}
+
+interface AgentRecord {
+  id: string;
+  workspaceId: string;
+  cwd: string;
+  title: string | null;
+  lastStatus: string;
+  archivedAt?: string | null;
+  internal?: boolean;
+}
+
+async function readWorkspaces(): Promise<WorkspaceRecord[]> {
+  return JSON.parse(await readFile(path.join(home, "projects", "workspaces.json"), "utf8"));
+}
+
+/** Every agent record with the file it lives in. */
+async function readAgents(): Promise<{ file: string; record: AgentRecord }[]> {
+  const out: { file: string; record: AgentRecord }[] = [];
+  for (const dir of await readdir(agentsDir, { withFileTypes: true })) {
+    if (!dir.isDirectory()) continue;
+    const full = path.join(agentsDir, dir.name);
+    for (const name of await readdir(full)) {
+      if (!name.endsWith(".json")) continue;
+      const file = path.join(full, name);
+      try {
+        out.push({ file, record: JSON.parse(await readFile(file, "utf8")) });
+      } catch (error) {
+        console.error(`[move-agents] Skipping unreadable ${file}`, error);
+      }
+    }
+  }
+  return out;
+}
+
+export async function moveSources(workspaceId: string): Promise<{ workspaces: MoveWorkspace[]; agents: MoveAgent[] }> {
+  const all = await readWorkspaces();
+  const source = all.find((w) => w.workspaceId === workspaceId);
+  if (!source) throw new Error(`워크스페이스를 찾지 못했습니다: ${workspaceId}`);
+  const workspaces = all
+    .filter((w) => w.projectId === source.projectId && !w.archivedAt)
+    .map((w) => ({ id: w.workspaceId, projectId: w.projectId, name: w.title || w.displayName || w.workspaceId, cwd: w.cwd }));
+  const ids = new Set(workspaces.map((w) => w.id));
+  const agents = (await readAgents())
+    .map(({ record: a }) => a)
+    .filter((a) => ids.has(a.workspaceId) && !a.archivedAt && !a.internal)
+    .map((a) => ({ id: a.id, workspaceId: a.workspaceId, title: a.title || a.id.slice(0, 8), status: a.lastStatus, cwd: a.cwd }));
+  return { workspaces, agents };
+}
+
+export async function moveTarget(
+  paseo: PaseoApi,
+  input: { kind: "existing"; workspaceId: string } | { kind: "new"; fromWorkspaceId: string; title: string },
+): Promise<{ workspaceId: string }> {
+  if (input.kind === "existing") return { workspaceId: input.workspaceId };
+  const from = (await readWorkspaces()).find((w) => w.workspaceId === input.fromWorkspaceId);
+  if (!from) throw new Error(`워크스페이스를 찾지 못했습니다: ${input.fromWorkspaceId}`);
+  const created = await paseo.workspaces.create({
+    source: { kind: "directory", path: from.cwd, projectId: from.projectId },
+    title: input.title || undefined,
+  });
+  return { workspaceId: created.id };
+}
+
+/** Runs detached from the daemon: stop, back up, rewrite, start. Argument: the plan file. */
+const HELPER = String.raw`
+import { spawnSync } from "node:child_process";
+import { appendFileSync, copyFileSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import * as path from "node:path";
+
+const plan = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const log = (line) => appendFileSync(plan.logFile, new Date().toISOString() + " " + line + "\n");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const paseo = (...args) => {
+  const r = spawnSync("cmd.exe", ["/d", "/s", "/c", '"' + [plan.cli, ...args].map((a) => '"' + a + '"').join(" ") + '"'], { encoding: "utf8", windowsVerbatimArguments: true });
+  log("paseo " + args.join(" ") + " -> " + r.status + " " + (r.stdout || "").trim().slice(0, 500) + " " + (r.stderr || "").trim().slice(0, 500));
+  return r;
+};
+const running = () => {
+  const r = spawnSync("cmd.exe", ["/d", "/s", "/c", '""' + plan.cli + '" daemon status --json"'], { encoding: "utf8", windowsVerbatimArguments: true });
+  try { return JSON.parse(r.stdout).localDaemon === "running"; } catch { return true; }
+};
+const finish = (result) => {
+  writeFileSync(plan.resultFile, JSON.stringify({ ...result, at: new Date().toISOString(), logFile: plan.logFile }));
+  log("result " + JSON.stringify(result));
+};
+
+const moved = [];
+const errors = [];
+try {
+  await sleep(1500);
+  paseo("daemon", "stop", "--keep-terminals", "--timeout", "30");
+  let stopped = false;
+  for (let i = 0; i < 60 && !(stopped = !running()); i++) await sleep(1000);
+  if (!stopped) throw new Error("데몬이 멈추지 않아 이동하지 않았습니다.");
+  mkdirSync(plan.backupDir, { recursive: true });
+  for (const m of plan.moves) {
+    try {
+      copyFileSync(m.file, path.join(plan.backupDir, path.basename(m.file)));
+      const record = JSON.parse(readFileSync(m.file, "utf8"));
+      record.workspaceId = m.workspaceId;
+      let target = m.file;
+      if (m.cwd && m.cwd !== record.cwd) {
+        record.cwd = m.cwd;
+        const dir = path.join(plan.agentsDir, m.cwd.replace(/[:\\/]+/g, "-"));
+        mkdirSync(dir, { recursive: true });
+        target = path.join(dir, path.basename(m.file));
+      }
+      writeFileSync(target, JSON.stringify(record, null, 2));
+      if (target !== m.file) unlinkSync(m.file);
+      moved.push(m.title);
+      log("moved " + m.file + " -> " + target);
+    } catch (error) {
+      errors.push(m.title + ": " + error.message);
+      log("failed " + m.file + " " + error.stack);
+    }
+  }
+  if (running()) errors.push("이동 도중 데몬이 다시 켜져 변경이 덮어써졌을 수 있습니다.");
+} catch (error) {
+  errors.push(error.message);
+  log("aborted " + error.stack);
+}
+if (!running()) paseo("daemon", "start");
+let up = false;
+for (let i = 0; i < 120 && !(up = running()); i++) await sleep(1000);
+if (!up) errors.push("데몬이 다시 켜지지 않았습니다. 'paseo daemon start'를 실행하세요.");
+finish({ moved, errors });
+`;
+
+function resolveCli(): string {
+  return execFileSync("where.exe", ["paseo"], { encoding: "utf8" }).split(/\r?\n/)[0].trim();
+}
+
+export async function moveAgents(agentIds: string[], targetWorkspaceId: string): Promise<{ logFile: string }> {
+  if (process.platform !== "win32") throw new Error(`Unsupported platform: ${process.platform}`);
+  const target = (await readWorkspaces()).find((w) => w.workspaceId === targetWorkspaceId);
+  if (!target) throw new Error(`대상 워크스페이스를 찾지 못했습니다: ${targetWorkspaceId}`);
+  const wanted = new Set(agentIds);
+  const moves = (await readAgents())
+    .filter(({ record }) => wanted.has(record.id))
+    .map(({ file, record }) => ({
+      file,
+      title: record.title || record.id.slice(0, 8),
+      workspaceId: targetWorkspaceId,
+      cwd: path.resolve(record.cwd) === path.resolve(target.cwd) ? null : target.cwd,
+    }));
+  if (moves.length !== wanted.size) throw new Error("일부 에이전트 기록을 찾지 못했습니다.");
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const runDir = path.join(workDir, stamp);
+  await mkdir(runDir, { recursive: true });
+  const logFile = path.join(runDir, "log.txt");
+  const plan = {
+    cli: resolveCli(),
+    agentsDir,
+    moves,
+    backupDir: path.join(runDir, "backup"),
+    logFile,
+    resultFile,
+  };
+  const planFile = path.join(runDir, "plan.json");
+  const helperFile = path.join(runDir, "helper.mjs");
+  const launcher = path.join(runDir, "run.cmd");
+  await writeFile(planFile, JSON.stringify(plan, null, 2));
+  await writeFile(helperFile, HELPER);
+  await writeFile(
+    launcher,
+    `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" "${helperFile}" "${planFile}" >> "${logFile}" 2>&1\r\n`,
+  );
+  // Created through WMI so the helper is outside the daemon's process tree and job, and outlives it.
+  const command = `cmd.exe /d /c ""${launcher}""`.replace(/'/g, "''");
+  execFileSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = '${command}' }; if ($r.ReturnValue -ne 0) { exit 1 }`,
+    ],
+    { stdio: "ignore", windowsHide: true },
+  );
+  console.log(`[move-agents] Helper started; log: ${logFile}`);
+  return { logFile };
+}
+
+/** The result the helper left from a move that finished while the daemon was down, once. */
+export async function takeMoveResult(): Promise<{ moved: string[]; errors: string[]; logFile: string } | null> {
+  try {
+    const result = JSON.parse(await readFile(resultFile, "utf8"));
+    await rename(resultFile, `${resultFile}.${Date.now()}.seen`);
+    return result;
+  } catch {
+    return null;
+  }
+}

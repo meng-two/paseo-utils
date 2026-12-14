@@ -9,6 +9,11 @@ declare module "node:child_process" {
     args: readonly string[],
     options: { detached: boolean; stdio: "ignore"; windowsVerbatimArguments?: boolean },
   ): ChildProcess;
+  export function execFileSync(
+    file: string,
+    args: readonly string[],
+    options: { encoding: "utf8" } | { stdio: "ignore"; windowsHide?: boolean },
+  ): string;
 }
 
 declare module "node:fs/promises" {
@@ -18,6 +23,10 @@ declare module "node:fs/promises" {
     path: string,
     options: { withFileTypes: true },
   ): Promise<{ name: string; isFile(): boolean; isDirectory(): boolean }[]>;
+  export function readdir(path: string): Promise<string[]>;
+  export function mkdir(path: string, options: { recursive: true }): Promise<unknown>;
+  export function writeFile(path: string, data: string): Promise<void>;
+  export function rename(from: string, to: string): Promise<void>;
 }
 
 declare module "node:path" {
@@ -31,6 +40,7 @@ declare module "node:path" {
 
 declare module "node:os" {
   export function homedir(): string;
+  export function tmpdir(): string;
 }
 
-declare const process: { platform: string; env: Record<string, string | undefined> };
+declare const process: { platform: string; execPath: string; env: Record<string, string | undefined> };

@@ -2,6 +2,7 @@ import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { copyText } from "@getpaseo/plugin/client/ui";
 import { ClaudeMdDialogHost, openClaudeMdDialog, setClaudeMdFileOpener } from "./client/claude-md-dialog";
 import { CLAUDE_MD_PANEL_ID, ClaudeMdPanel } from "./client/claude-md-panel";
+import { MoveAgentsDialogHost, openMoveAgentsDialog, setMoveAgentsLayout } from "./client/move-agents-dialog";
 import { OpenPathDialogHost, openPathDialog, setOpenPathFileOpener } from "./client/open-path-dialog";
 import {
   installAltWheelScroll,
@@ -42,6 +43,7 @@ export default function contribute(client: PluginClientContext) {
   };
   setClaudeMdFileOpener(openFile);
   setOpenPathFileOpener(openFile);
+  setMoveAgentsLayout((workspaceId) => client.workspaceLayout(workspaceId));
   const removals = [
     client.addWorkspacePanel({
       id: CLAUDE_MD_PANEL_ID,
@@ -74,6 +76,17 @@ export default function contribute(client: PluginClientContext) {
     }),
     client.addKeybinding({ action: "open-path", combo: "Mod+Shift+O" }),
     client.addCommandCenterItem({ id: "open-path", action: "open-path", keywords: ["path", "경로", "open"] }),
+    client.addSidebarHeaderItem({ id: "move-agents-dialog", title: "워크스페이스 이동", Component: MoveAgentsDialogHost }),
+    client.addCommandCenterItem({
+      id: "move-agents",
+      title: "워크스페이스 이동 (에이전트 / 파일 탭)",
+      icon: "ArrowRightLeft",
+      keywords: ["move", "workspace", "agent", "이동", "워크스페이스", "에이전트"],
+      context: "workspace",
+      onSelect({ workspace }) {
+        if (!openMoveAgentsDialog(workspace.id)) showToast("사이드바가 숨겨져 있어 열 수 없습니다.", true);
+      },
+    }),
     installAltWheelScroll(),
     installUserMessageJump(),
     installOpenTerminalShortcut(({ workspaceId, filePath }) => {
@@ -94,6 +107,7 @@ export default function contribute(client: PluginClientContext) {
   return () => {
     setClaudeMdFileOpener(null);
     setOpenPathFileOpener(null);
+    setMoveAgentsLayout(null);
     for (const remove of removals) remove();
   };
 }
