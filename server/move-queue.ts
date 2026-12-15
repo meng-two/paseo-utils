@@ -28,8 +28,9 @@ async function writeJson(file: string, value: unknown): Promise<void> {
 
 const loadQueue = () => readJson<MoveQueueEntry[]>(queueFile, []);
 const saveQueue = (queue: MoveQueueEntry[]) => writeJson(queueFile, queue);
-/** Newest first. */
-export const loadLog = () => readJson<MoveLogEntry[]>(logFile, []);
+/** Errors only, newest first. */
+export const loadLog = async (): Promise<MoveLogEntry[]> =>
+  (await readJson<MoveLogEntry[]>(logFile, [])).filter((e) => e.level === "error");
 
 /** Serializes queue and log writes. */
 let chain: Promise<unknown> = Promise.resolve();
@@ -39,9 +40,9 @@ function locked<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
-async function appendLog(level: MoveLogEntry["level"], message: string): Promise<void> {
+async function appendLog(message: string): Promise<void> {
   const log = await loadLog();
-  log.unshift({ at: new Date().toISOString(), level, message });
+  log.unshift({ at: new Date().toISOString(), level: "error", message });
   await writeJson(logFile, log.slice(0, LOG_LIMIT));
 }
 
@@ -56,7 +57,6 @@ export const cancelQueued = (id: string) =>
     // Its tabs may already be closed; the move goes ahead.
     if (!entry || entry.closingSince) return;
     await saveQueue(queue.filter((e) => e !== entry));
-    await appendLog("info", `예약 취소: ${entry.agentTitles.join(", ")} → ${entry.targetName}`);
   });
 
 const BUSY = new Set(["running", "initializing"]);
@@ -72,6 +72,7 @@ export async function requestMove(
     sourceWorkspaceId: string;
     targetWorkspaceId?: string;
     newTitle?: string;
+    newProjectId?: string;
     files?: { tabId: string; path: string }[];
   },
   notify: Notify,
@@ -90,6 +91,7 @@ export async function requestMove(
     sourceWorkspaceId: input.sourceWorkspaceId,
     targetWorkspaceId: input.targetWorkspaceId ?? null,
     newTitle: input.targetWorkspaceId ? undefined : input.newTitle,
+    newProjectId: input.targetWorkspaceId ? undefined : input.newProjectId,
     files: input.files,
     sourceName: name(input.sourceWorkspaceId),
     targetName: input.targetWorkspaceId ? name(input.targetWorkspaceId) : `새 워크스페이스 "${input.newTitle}"`,
@@ -99,8 +101,6 @@ export async function requestMove(
   const busy = agents.some(({ record }) => !record.archivedAt && BUSY.has(record.lastStatus));
   await locked(async () => {
     await saveQueue([...(await loadQueue()), entry]);
-    if (busy)
-      await appendLog("info", `예약: ${entry.agentTitles.join(", ")} → ${entry.targetName} (작업 중인 에이전트가 모두 끝나면 이동)`);
   });
   await tick(notify);
   return { queued: busy };
@@ -142,7 +142,7 @@ export async function tick(notify: Notify): Promise<void> {
       for (const entry of queue) {
         const problem = (message: string) => {
           notify("에이전트 이동 예약 취소", message);
-          return appendLog("error", message);
+          return appendLog(message);
         };
         if (entry.targetWorkspaceId) {
           const target = workspaces.find((w) => w.workspaceId === entry.targetWorkspaceId);
@@ -151,7 +151,7 @@ export async function tick(notify: Notify): Promise<void> {
             continue;
           }
         } else {
-          // A new target is created in the source's directory.
+          // A new target requires the source workspace (uses its directory by default, or newProjectId if set).
           const source = workspaces.find((w) => w.workspaceId === entry.sourceWorkspaceId);
           if (!source || source.archivedAt) {
             await problem(`원본 워크스페이스(${entry.sourceName})가 없어져 새 워크스페이스를 만들 수 없어 취소: ${entry.agentTitles.join(", ")}`);
@@ -190,10 +190,10 @@ export async function tick(notify: Notify): Promise<void> {
               const { workspaceId } = await moveTarget(api, {
                 kind: "new",
                 fromWorkspaceId: next.sourceWorkspaceId,
+                projectId: next.newProjectId,
                 title: next.newTitle ?? "",
               });
               next.targetWorkspaceId = workspaceId;
-              await appendLog("info", `새 워크스페이스 생성: ${next.newTitle}`);
             } catch (error) {
               await problem(`새 워크스페이스(${next.newTitle})를 만들지 못해 취소: ${error instanceof Error ? error.message : String(error)}`);
               continue;
@@ -207,7 +207,6 @@ export async function tick(notify: Notify): Promise<void> {
         }
       }
       await saveQueue(keep);
-      for (const entry of ready) await appendLog("info", `이동 시작: ${entry.agentTitles.join(", ")} → ${entry.targetName}`);
     });
     if (ready.length === 0) return;
     try {
@@ -217,7 +216,7 @@ export async function tick(notify: Notify): Promise<void> {
     } catch (error) {
       const message = `이동 실패: ${error instanceof Error ? error.message : String(error)}`;
       notify("에이전트 이동 실패", message);
-      await locked(() => appendLog("error", message));
+      await locked(() => appendLog(message));
     }
   } finally {
     ticking = false;
@@ -229,8 +228,7 @@ export function startMoveQueue(notify: Notify): () => void {
   locked(async () => {
     const result = await takeMoveResult();
     if (!result) return;
-    if (result.moved.length) await appendLog("info", `이동 완료: ${result.moved.join(", ")}`);
-    for (const error of result.errors) await appendLog("error", error);
+    for (const error of result.errors) await appendLog(error);
     notify(
       result.errors.length ? "에이전트 이동 중 문제 발생" : "에이전트 이동 완료",
       [result.moved.length ? `이동: ${result.moved.join(", ")}` : "", ...result.errors].filter(Boolean).join("\n"),

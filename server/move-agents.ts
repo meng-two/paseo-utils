@@ -98,13 +98,24 @@ export async function moveSources(workspaceId: string): Promise<{ workspaces: Mo
 
 export async function moveTarget(
   paseo: PaseoApi,
-  input: { kind: "existing"; workspaceId: string } | { kind: "new"; fromWorkspaceId: string; title: string },
+  input:
+    | { kind: "existing"; workspaceId: string }
+    | { kind: "new"; fromWorkspaceId: string; projectId?: string; title: string },
 ): Promise<{ workspaceId: string }> {
   if (input.kind === "existing") return { workspaceId: input.workspaceId };
   const from = (await readWorkspaces()).find((w) => w.workspaceId === input.fromWorkspaceId);
   if (!from) throw new Error(`워크스페이스를 찾지 못했습니다: ${input.fromWorkspaceId}`);
+  let source: { kind: "directory"; path: string; projectId: string };
+  if (input.projectId && input.projectId !== from.projectId) {
+    const { projects } = await paseo.projects.list();
+    const project = projects.find((p) => p.projectId === input.projectId);
+    if (!project) throw new Error(`프로젝트를 찾지 못했습니다: ${input.projectId}`);
+    source = { kind: "directory", path: project.projectRootPath, projectId: project.projectId };
+  } else {
+    source = { kind: "directory", path: from.cwd, projectId: from.projectId };
+  }
   const created = await paseo.workspaces.create({
-    source: { kind: "directory", path: from.cwd, projectId: from.projectId },
+    source,
     title: input.title || undefined,
   });
   return { workspaceId: created.id };

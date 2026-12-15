@@ -35,7 +35,7 @@ export const moveTargetRpc = defineRpc({
   name: "move.target",
   input: z.union([
     z.object({ kind: z.literal("existing"), workspaceId: z.string() }),
-    z.object({ kind: z.literal("new"), fromWorkspaceId: z.string(), title: z.string() }),
+    z.object({ kind: z.literal("new"), fromWorkspaceId: z.string(), projectId: z.string().optional(), title: z.string() }),
   ]),
   output: z.object({ workspaceId: z.string() }),
 });
@@ -61,6 +61,7 @@ export const moveAgentsRpc = defineRpc({
     /** An existing workspace, or `newTitle` for one created when the move actually runs. */
     targetWorkspaceId: z.string().optional(),
     newTitle: z.string().optional(),
+    newProjectId: z.string().optional(),
     /** File tabs of the source that move with the agents. */
     files: z.array(fileTabSchema).optional(),
   }),
@@ -79,6 +80,7 @@ const queueEntrySchema = z.object({
   /** Null until a new target is created, which happens when the move runs. */
   targetWorkspaceId: z.string().nullable(),
   newTitle: z.string().optional(),
+  newProjectId: z.string().optional(),
   files: z.array(fileTabSchema).optional(),
   sourceName: z.string(),
   targetName: z.string(),
