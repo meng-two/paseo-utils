@@ -193,20 +193,37 @@ function useCloseMovedTabs(): void {
   useEffect(() => {
     const closing = (query.data?.queue ?? []).filter((e) => e.closingSince && !e.tabsClosed && !done.has(e.id));
     if (closing.length === 0 || !layoutOf) return;
-    for (const entry of closing) {
-      done.add(entry.id);
-      try {
-        const layout = layoutOf(entry.sourceWorkspaceId);
-        for (const tab of layout.get().tabs) {
-          if (typeof tab.params.agentId === "string" && entry.agentIds.includes(tab.params.agentId)) layout.close(tab.id);
+    for (const entry of closing) done.add(entry.id);
+    (async () => {
+      for (const entry of closing) {
+        try {
+          // The target may have been created a moment ago.
+          if (entry.files?.length && entry.targetWorkspaceId) {
+            await moveFileTabs(entry.sourceWorkspaceId, entry.targetWorkspaceId, entry.files);
+          }
+          const layout = layoutOf!(entry.sourceWorkspaceId);
+          for (const tab of layout.get().tabs) {
+            if (typeof tab.params.agentId === "string" && entry.agentIds.includes(tab.params.agentId)) layout.close(tab.id);
+          }
+        } catch (error) {
+          // A workspace this client does not show has no tabs to close.
+          console.warn("[paseo-utils] Could not close moved tabs", error);
         }
-      } catch (error) {
-        // A workspace this client does not show has no tabs to close.
-        console.warn("[paseo-utils] Could not close moved agent tabs", error);
       }
-    }
-    ack({ ids: closing.map((e) => e.id) }).catch((error) => console.error("[paseo-utils] move.tabs-closed failed", error));
+      await ack({ ids: closing.map((e) => e.id) });
+    })().catch((error) => console.error("[paseo-utils] move.tabs-closed failed", error));
   }, [query.data, ack, done]);
+}
+
+/** Opens file tabs in `to` and closes them in `from`. */
+async function moveFileTabs(from: string, to: string, files: { tabId: string; path: string }[]): Promise<void> {
+  if (files.length === 0) return;
+  const source = await layoutWhenKnown(from);
+  const target = await layoutWhenKnown(to);
+  for (const file of files) {
+    target.open({ panelId: "paseo/file", params: { path: file.path } }, { intent: "background" });
+    source.close(file.tabId);
+  }
 }
 
 interface Option {
@@ -502,30 +519,25 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
     if (!ready || target === null) return;
     setBusy(true);
     try {
-      const { workspaceId: targetId } = await prepareTarget(
-        target === NEW ? { kind: "new", fromWorkspaceId: source, title: newTitle.trim() } : { kind: "existing", workspaceId: target },
-      );
-      const from = await layoutWhenKnown(source);
-      if (chosenFiles.length > 0) {
-        const to = await layoutWhenKnown(targetId);
-        for (const file of chosenFiles) {
-          to.open({ panelId: "paseo/file", params: { path: file.path } }, { intent: "background" });
-          from.close(file.tabId);
-        }
-      }
       if (chosenAgents.length > 0) {
+        // A new target and the file tabs wait for the move itself (useCloseMovedTabs).
         const { queued } = await startMove({
           agentIds: chosenAgents.map((a) => a.id),
           sourceWorkspaceId: source,
-          targetWorkspaceId: targetId,
+          ...(target === NEW ? { newTitle: newTitle.trim() } : { targetWorkspaceId: target }),
+          files: chosenFiles.map((f) => ({ tabId: f.tabId, path: f.path })),
         });
-        if (queued) {
-          showToast("작업 중인 에이전트가 있어 이동을 예약했습니다. 끝나면 자동으로 옮깁니다.");
-        } else {
-          // The agents' old tabs close just before the restart (useCloseMovedTabs).
-          showToast("데몬을 재시작해 에이전트를 옮깁니다. 다시 연결되면 결과 알림이 뜹니다.");
-        }
+        showToast(
+          queued
+            ? "작업 중인 에이전트가 있어 이동을 예약했습니다. 모두 끝나면 자동으로 옮깁니다."
+            : "데몬을 재시작해 에이전트를 옮깁니다. 다시 연결되면 결과 알림이 뜹니다.",
+        );
       } else {
+        // Only file tabs: nothing to wait for.
+        const { workspaceId: targetId } = await prepareTarget(
+          target === NEW ? { kind: "new", fromWorkspaceId: source, title: newTitle.trim() } : { kind: "existing", workspaceId: target },
+        );
+        await moveFileTabs(source, targetId, chosenFiles);
         showToast(`파일 탭 ${chosenFiles.length}개를 옮겼습니다.`);
       }
       close();

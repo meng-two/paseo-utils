@@ -1,7 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import type { MoveLogEntry, MoveQueueEntry } from "../shared/move-agents";
-import { home, moveAgents, readAgents, readWorkspaces, takeMoveResult } from "./move-agents";
+import type { PaseoApi } from "@getpaseo/client";
+import { home, moveAgents, moveTarget, readAgents, readWorkspaces, takeMoveResult } from "./move-agents";
 
 const dataDir = path.join(home, "plugin-data", "paseo-utils");
 const queueFile = path.join(dataDir, "move-queue.json");
@@ -66,9 +67,16 @@ const BUSY = new Set(["running", "initializing"]);
  * agents' old tabs (closing one archives its agent, which the move undoes), then the daemon restarts.
  */
 export async function requestMove(
-  input: { agentIds: string[]; sourceWorkspaceId: string; targetWorkspaceId: string },
+  input: {
+    agentIds: string[];
+    sourceWorkspaceId: string;
+    targetWorkspaceId?: string;
+    newTitle?: string;
+    files?: { tabId: string; path: string }[];
+  },
   notify: Notify,
 ): Promise<{ queued: boolean }> {
+  if (!input.targetWorkspaceId && !input.newTitle) throw new Error("받을 워크스페이스가 없습니다.");
   const workspaces = await readWorkspaces();
   const agents = await readAgents();
   const name = (id: string) => {
@@ -80,9 +88,11 @@ export async function requestMove(
     agentIds: input.agentIds,
     agentTitles: input.agentIds.map((id) => agents.find((a) => a.record.id === id)?.record.title || id.slice(0, 8)),
     sourceWorkspaceId: input.sourceWorkspaceId,
-    targetWorkspaceId: input.targetWorkspaceId,
+    targetWorkspaceId: input.targetWorkspaceId ?? null,
+    newTitle: input.targetWorkspaceId ? undefined : input.newTitle,
+    files: input.files,
     sourceName: name(input.sourceWorkspaceId),
-    targetName: name(input.targetWorkspaceId),
+    targetName: input.targetWorkspaceId ? name(input.targetWorkspaceId) : `새 워크스페이스 "${input.newTitle}"`,
     createdAt: new Date().toISOString(),
     closingSince: null,
   };
@@ -102,6 +112,12 @@ export const tabsClosed = (ids: string[], notify: Notify) =>
     const queue = await loadQueue();
     await saveQueue(queue.map((e) => (ids.includes(e.id) && e.closingSince ? { ...e, tabsClosed: true } : e)));
   }).then(() => tick(notify));
+
+/** The SDK, from the last RPC: plugins get it only in handlers, and a new target needs it. */
+let api: PaseoApi | null = null;
+export function setPaseo(paseo: PaseoApi): void {
+  api = paseo;
+}
 
 let ticking = false;
 
@@ -128,10 +144,19 @@ export async function tick(notify: Notify): Promise<void> {
           notify("에이전트 이동 예약 취소", message);
           return appendLog("error", message);
         };
-        const target = workspaces.find((w) => w.workspaceId === entry.targetWorkspaceId);
-        if (!target || target.archivedAt) {
-          await problem(`대상 워크스페이스(${entry.targetName})가 없어져 취소: ${entry.agentTitles.join(", ")}`);
-          continue;
+        if (entry.targetWorkspaceId) {
+          const target = workspaces.find((w) => w.workspaceId === entry.targetWorkspaceId);
+          if (!target || target.archivedAt) {
+            await problem(`대상 워크스페이스(${entry.targetName})가 없어져 취소: ${entry.agentTitles.join(", ")}`);
+            continue;
+          }
+        } else {
+          // A new target is created in the source's directory.
+          const source = workspaces.find((w) => w.workspaceId === entry.sourceWorkspaceId);
+          if (!source || source.archivedAt) {
+            await problem(`원본 워크스페이스(${entry.sourceName})가 없어져 새 워크스페이스를 만들 수 없어 취소: ${entry.agentTitles.join(", ")}`);
+            continue;
+          }
         }
         const ids: string[] = [];
         const titles: string[] = [];
@@ -151,7 +176,30 @@ export async function tick(notify: Notify): Promise<void> {
         const next = { ...entry, agentIds: ids, agentTitles: titles };
         if (!next.closingSince) {
           // Waits for every agent on the host, not only these: the move restarts the daemon.
-          keep.push(busy ? next : { ...next, closingSince: new Date(now).toISOString() });
+          if (busy) {
+            keep.push(next);
+            continue;
+          }
+          if (!next.targetWorkspaceId) {
+            // Created only now, when the move runs.
+            if (!api) {
+              keep.push(next);
+              continue;
+            }
+            try {
+              const { workspaceId } = await moveTarget(api, {
+                kind: "new",
+                fromWorkspaceId: next.sourceWorkspaceId,
+                title: next.newTitle ?? "",
+              });
+              next.targetWorkspaceId = workspaceId;
+              await appendLog("info", `새 워크스페이스 생성: ${next.newTitle}`);
+            } catch (error) {
+              await problem(`새 워크스페이스(${next.newTitle})를 만들지 못해 취소: ${error instanceof Error ? error.message : String(error)}`);
+              continue;
+            }
+          }
+          keep.push({ ...next, closingSince: new Date(now).toISOString() });
         } else if (next.tabsClosed || now - Date.parse(next.closingSince) > CLOSE_WAIT_MS) {
           ready.push(next);
         } else {
@@ -163,7 +211,9 @@ export async function tick(notify: Notify): Promise<void> {
     });
     if (ready.length === 0) return;
     try {
-      await moveAgents(ready.flatMap((e) => e.agentIds.map((agentId) => ({ agentId, targetWorkspaceId: e.targetWorkspaceId }))));
+      await moveAgents(
+        ready.flatMap((e) => e.agentIds.map((agentId) => ({ agentId, targetWorkspaceId: e.targetWorkspaceId as string }))),
+      );
     } catch (error) {
       const message = `이동 실패: ${error instanceof Error ? error.message : String(error)}`;
       notify("에이전트 이동 실패", message);

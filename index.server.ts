@@ -2,7 +2,7 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { findClaudeMdTarget, readClaudeMd } from "./server/claude-md";
 import { pathInfo, reveal } from "./server/paths";
 import { moveSources, moveTarget, renameAgent } from "./server/move-agents";
-import { cancelQueued, clearLog, getQueue, requestMove, startMoveQueue, tabsClosed } from "./server/move-queue";
+import { cancelQueued, clearLog, getQueue, requestMove, setPaseo, startMoveQueue, tabsClosed } from "./server/move-queue";
 import { openTerminal } from "./server/terminal";
 import {
   moveAgentsRpc,
@@ -34,8 +34,9 @@ export default function contribute(server: PluginServerContext) {
       .send({ title, body, key: `paseo-utils-move-${Date.now()}` })
       .catch((error) => console.error("[move-agents] Failed to notify", error));
   };
-  server.handle(moveAgentsRpc, (input) => requestMove(input, notify));
-  server.handle(moveQueueRpc, () => getQueue());
+  server.handle(moveAgentsRpc, (input, { paseo }) => (setPaseo(paseo), requestMove(input, notify)));
+  // Clients poll this, so a queue restored after a restart gets the SDK too.
+  server.handle(moveQueueRpc, (_, { paseo }) => (setPaseo(paseo), getQueue()));
   server.handle(moveTabsClosedRpc, async ({ ids }) => (await tabsClosed(ids, notify), {}));
   server.handle(moveCancelRpc, async ({ id }) => (await cancelQueued(id), {}));
   server.handle(moveClearLogRpc, async () => (await clearLog(), {}));

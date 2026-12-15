@@ -51,12 +51,18 @@ export const renameAgentRpc = defineRpc({
  * Starts a detached helper that stops the daemon, rewrites the agents' records to the target
  * workspace, and starts the daemon again. Resolves before the daemon stops.
  */
+const fileTabSchema = z.object({ tabId: z.string(), path: z.string() });
+
 export const moveAgentsRpc = defineRpc({
   name: "move.agents",
   input: z.object({
     agentIds: z.array(z.string()).min(1),
     sourceWorkspaceId: z.string(),
-    targetWorkspaceId: z.string(),
+    /** An existing workspace, or `newTitle` for one created when the move actually runs. */
+    targetWorkspaceId: z.string().optional(),
+    newTitle: z.string().optional(),
+    /** File tabs of the source that move with the agents. */
+    files: z.array(fileTabSchema).optional(),
   }),
   /** `queued`: an agent is working, so the move waits until every one of them is done. */
   output: z.object({ queued: z.boolean() }),
@@ -70,7 +76,10 @@ const queueEntrySchema = z.object({
   agentIds: z.array(z.string()),
   agentTitles: z.array(z.string()),
   sourceWorkspaceId: z.string(),
-  targetWorkspaceId: z.string(),
+  /** Null until a new target is created, which happens when the move runs. */
+  targetWorkspaceId: z.string().nullable(),
+  newTitle: z.string().optional(),
+  files: z.array(fileTabSchema).optional(),
   sourceName: z.string(),
   targetName: z.string(),
   createdAt: z.string(),
