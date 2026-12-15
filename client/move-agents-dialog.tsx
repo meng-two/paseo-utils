@@ -659,43 +659,20 @@ function ErrorLogOverlay({
   );
 }
 
-function AgentName({
+function AgentNameEditor({
   theme,
   title,
-  selected,
-  editing,
-  onStartEdit,
   onEndEdit,
   onRename,
 }: {
   theme: Theme;
   title: string;
-  selected: boolean;
-  editing: boolean;
-  onStartEdit: () => void;
   onEndEdit: () => void;
   onRename: (name: string) => Promise<void>;
 }) {
   const c = theme.colors;
   const [text, setText] = useState(title);
   const [saving, setSaving] = useState(false);
-  if (!editing) {
-    return (
-      <Pressable
-        accessibilityLabel={`${title} 이름 변경`}
-        style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}
-        onPress={() => (setText(title), onStartEdit())}
-      >
-        <Text
-          style={{ color: c.foreground, fontSize: 13, fontWeight: selected ? "600" : "400", flexShrink: 1 }}
-          numberOfLines={1}
-        >
-          {title}
-        </Text>
-        <Icon name="Pencil" size={12} color={c.foregroundMuted} />
-      </Pressable>
-    );
-  }
   const save = () => {
     const name = text.trim();
     if (!name || name === title) return onEndEdit();
@@ -1189,34 +1166,77 @@ function MoveAgentsDialog({ initial, theme, close }: { initial: string; theme: T
                     );
                   }
                   const a = item.agent;
+                  const isEditing = editingAgentId === a.id;
+                  if (isEditing) {
+                    return (
+                      <View key={item.key} style={row(on)}>
+                        <Pressable
+                          accessibilityLabel={`${a.title} 선택`}
+                          style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+                          onPress={() => toggle(item.key)}
+                          hitSlop={4}
+                        >
+                          <Check on={on} />
+                          <Icon name="Bot" size={14} color={on ? c.accent : c.foregroundMuted} />
+                        </Pressable>
+                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <AgentNameEditor
+                            theme={theme}
+                            title={a.title}
+                            onEndEdit={() => setEditingAgentId((cur) => (cur === a.id ? null : cur))}
+                            onRename={(name) => renameAgent(a.id, name)}
+                          />
+                          {isCurrentTab ? <ActiveTabBadge theme={theme} /> : null}
+                        </View>
+                        {item.tabId === null ? <Text style={muted}>탭 없음</Text> : null}
+                        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: statusColor(a.status) }} />
+                        <Text style={{ fontSize: small, color: statusColor(a.status) }}>{a.status}</Text>
+                      </View>
+                    );
+                  }
                   return (
                     <View key={item.key} style={row(on)}>
-                      <Pressable accessibilityLabel={`${a.title} 선택`} onPress={() => toggle(item.key)} hitSlop={6}>
+                      <Pressable
+                        accessibilityLabel={`${a.title} 선택`}
+                        style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 }}
+                        onPress={() => toggle(item.key)}
+                      >
                         <Check on={on} />
-                      </Pressable>
-                      <Pressable onPress={() => toggle(item.key)} hitSlop={4}>
                         <Icon name="Bot" size={14} color={on ? c.accent : c.foregroundMuted} />
+                        <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0 }}>
+                          <Text
+                            style={{ color: c.foreground, fontSize: body, fontWeight: on ? "600" : "400", flexShrink: 1 }}
+                            numberOfLines={1}
+                          >
+                            {a.title}
+                          </Text>
+                          {isCurrentTab ? <ActiveTabBadge theme={theme} /> : null}
+                        </View>
+                        {item.tabId === null ? <Text style={muted}>탭 없음</Text> : null}
+                        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: statusColor(a.status) }} />
+                        <Text style={{ fontSize: small, color: statusColor(a.status) }}>{a.status}</Text>
                       </Pressable>
-                      <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        <AgentName
-                          theme={theme}
-                          title={a.title}
-                          selected={on}
-                          editing={editingAgentId === a.id}
-                          onStartEdit={() => setEditingAgentId(a.id)}
-                          onEndEdit={() => setEditingAgentId((cur) => (cur === a.id ? null : cur))}
-                          onRename={(name) => renameAgent(a.id, name)}
-                        />
-                        {isCurrentTab ? <ActiveTabBadge theme={theme} /> : null}
-                      </View>
-                      {item.tabId === null ? <Text style={muted}>탭 없음</Text> : null}
-                      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: statusColor(a.status) }} />
-                      <Text style={{ fontSize: small, color: statusColor(a.status) }}>{a.status}</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`${a.title} 이름 변경`}
+                        onPress={() => setEditingAgentId(a.id)}
+                        hitSlop={4}
+                        style={{
+                          paddingHorizontal: 6,
+                          paddingVertical: 4,
+                          borderRadius: 5,
+                          borderWidth: 1,
+                          borderColor: c.border,
+                          backgroundColor: c.surface0,
+                        }}
+                      >
+                        <Icon name="Pencil" size={12} color={c.foregroundMuted} />
+                      </Pressable>
                     </View>
                   );
                 })}
               </View>
-              <Text style={{ ...muted, marginTop: 5 }}>에이전트 이름을 누르면 바로 바꿀 수 있습니다(데몬 재시작 없음).</Text>
+              <Text style={{ ...muted, marginTop: 5 }}>연필 버튼을 누르면 에이전트 이름을 바로 바꿀 수 있습니다(데몬 재시작 없음).</Text>
 
               <Section icon="LogIn" title="받을 워크스페이스" />
               <View style={{ gap: 8 }}>
